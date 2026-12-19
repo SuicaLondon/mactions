@@ -51,10 +51,10 @@ export function RunnerFiles({ runners, scannedAt, selected, onSelect }: RunnerFi
             {!runner.stopped && (
               <p className="text-muted">Read-only. Cleanup requires a stopped runner.</p>
             )}
-            {runner.files_truncated && (
+            {runner.files_truncated && files.length === runner.files?.length && (
               <p className="text-danger">
-                Partial list. Only the first {runner.files?.length} files scanned for this runner
-                are shown.
+                Partial list. Showing the {files.length} oldest files on this runner. Refresh after
+                cleanup to see more.
               </p>
             )}
             {!files.length && <p className="text-muted">No matching files in this list.</p>}

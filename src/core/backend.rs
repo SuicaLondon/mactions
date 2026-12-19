@@ -1,7 +1,17 @@
 use super::{Runner, Target};
 use anyhow::{bail, Result};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::{fmt, path::PathBuf};
+
+/// No usable API response was received. A write may already have succeeded.
+#[derive(Debug)]
+pub(crate) struct ApiResponseError(pub &'static str);
+
+impl fmt::Display for ApiResponseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
 
 pub trait Backend: Send + Sync {
     fn api(&self, method: &str, endpoint: &str, body: Option<Value>) -> Result<Value>;

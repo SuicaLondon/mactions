@@ -19,7 +19,10 @@ const cache = { repository: 'org/a', kind: 'cache', id };
 const other = { repository: 'org/b', kind: 'cache', id };
 const name = 'org/a · Artifact #' + id + ' · release';
 
-async function openGitHub(host: boolean) {
+async function openGitHub(
+  host: boolean,
+  cacheResult = { status: 'skipped', message: 'Item changed.' },
+) {
   if (host) {
     history.replaceState(null, '', '#storage-access=' + access);
     startStorageAccess();
@@ -61,7 +64,7 @@ async function openGitHub(host: boolean) {
           results: [
             { ...other, status: 'failed', message: 'Check Actions write permissions.' },
             { ...artifact, status: 'deleted', message: '' },
-            { ...cache, status: 'skipped', message: 'Item changed.' },
+            { ...cache, ...cacheResult },
           ],
         });
       return response({ results: [{ ...other, status: 'deleted', message: '' }] });
@@ -93,6 +96,31 @@ it('previews only selected identities across repositories, warns about artifacts
   expect(dialog.getByText(/Deleted artifacts cannot be restored/)).toBeVisible();
   await user.click(dialog.getByRole('button', { name: 'Cancel' }));
   expect(requests).toEqual([]);
+});
+
+it('excludes unconfirmed GitHub deletions when retrying explicit failures', async () => {
+  const message = 'GitHub did not confirm deletion. Refresh and check the item.';
+  const { user, requests } = await openGitHub(true, { status: 'unknown', message });
+  await user.click(screen.getByRole('checkbox', { name: /org\/a · Cache #9007199254740993/ }));
+  await user.click(screen.getByRole('button', { name: 'org/b' }));
+  await user.click(
+    await screen.findByRole('checkbox', { name: /org\/b · Cache #9007199254740993/ }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Review cleanup' }));
+  await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+  const results = within(await screen.findByRole('region', { name: 'Cleanup results' }));
+  expect(results.getByText('Unknown')).toBeVisible();
+  expect(results.getByText(message)).toBeVisible();
+  await user.click(results.getByRole('button', { name: 'Retry failed' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.queryByText(/org\/a/)).toBeNull();
+  await user.click(dialog.getByRole('button', { name: 'Delete selected' }));
+  expect(requests).toEqual([
+    { access, confirm: true, items: [cache, other] },
+    { access, confirm: true, items: [other] },
+  ]);
+  expect(await results.findByText('Deleted')).toBeVisible();
+  expect(results.getByText('Unknown')).toBeVisible();
 });
 
 it('keeps remote clients read-only while showing GitHub details', async () => {

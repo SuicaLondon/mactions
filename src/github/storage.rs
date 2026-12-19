@@ -1,5 +1,5 @@
 //! Per-repository Actions storage. Collect item details only for expanded repositories.
-use crate::core::{Manager, Target};
+use crate::core::{ApiResponseError, Manager, Target};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -163,6 +163,10 @@ pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
         {
             Some(path) => match manager.backend.api("DELETE", &path, None) {
                 Ok(_) => ("deleted", String::new()),
+                Err(error) if error.is::<ApiResponseError>() => (
+                    "unknown",
+                    "GitHub did not confirm deletion. Refresh and check whether the item is still listed before selecting it again.".to_owned(),
+                ),
                 Err(error) => ("failed", error.to_string()),
             },
             None => (

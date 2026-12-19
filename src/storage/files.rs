@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BinaryHeap, HashMap, HashSet},
     fs,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -16,13 +16,18 @@ use std::{
 
 const LIMIT: usize = 500;
 
-#[derive(Serialize)]
+// The heap orders by modification time first and path second for stable ties.
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Item {
-    id: String,
+    modified: i64,
     name: String,
+    id: String,
     kind: &'static str,
     bytes: u64,
-    modified: i64,
+}
+
+fn modified(meta: &fs::Metadata) -> i64 {
+    meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000
 }
 
 fn item(runner_id: u64, relative: &Path, meta: &fs::Metadata) -> Option<Item> {
@@ -54,26 +59,33 @@ fn item(runner_id: u64, relative: &Path, meta: &fs::Metadata) -> Option<Item> {
         name: name.to_owned(),
         kind,
         bytes: meta.len(),
-        modified: meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000,
+        modified: modified(meta),
     })
 }
 
 #[derive(Default)]
 pub(super) struct Inventory {
-    pub items: Vec<Item>,
+    pub items: BinaryHeap<Item>,
     pub truncated: bool,
 }
 
 impl Inventory {
     pub fn record(&mut self, runner_id: u64, relative: &Path, meta: &fs::Metadata) {
-        if self.truncated {
+        // Every "older than" filter selects a prefix of the oldest-first list.
+        // After the first omission, skip hashing files too new to enter that list.
+        if self.truncated
+            && self
+                .items
+                .peek()
+                .is_some_and(|newest| modified(meta) > newest.modified)
+        {
             return;
         }
         if let Some(file) = item(runner_id, relative, meta) {
-            if self.items.len() == LIMIT {
+            self.items.push(file);
+            if self.items.len() > LIMIT {
+                self.items.pop();
                 self.truncated = true;
-            } else {
-                self.items.push(file);
             }
         }
     }
@@ -173,5 +185,35 @@ impl Batch {
         }
         unlink_at(&parent, name, false)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn an_old_diagnostic_log_survives_a_full_list_of_recent_temporary_files() {
+        let mut inventory = Inventory::default();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let recent = file.as_file().metadata().unwrap();
+        for index in 0..=LIMIT {
+            inventory.record(1, Path::new(&format!("_work/_temp/{index}")), &recent);
+        }
+        file.as_file()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1))
+            .unwrap();
+        inventory.record(
+            1,
+            Path::new("_diag/Runner_1.log"),
+            &file.as_file().metadata().unwrap(),
+        );
+
+        let files = inventory.items.into_sorted_vec();
+        assert!(inventory.truncated);
+        assert_eq!(files.len(), LIMIT);
+        assert_eq!(files[0].name, "_diag/Runner_1.log");
+        assert_eq!(files[1].name, "_work/_temp/0");
     }
 }

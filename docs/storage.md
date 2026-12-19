@@ -21,7 +21,7 @@ Show usage for every managed runner, regardless of state. Immediately before cle
 
 Keep cleanup within the selected managed data. Identify repository workspaces before offering them for deletion. A runner's registration target alone cannot identify every repository it has served. Preserve runner configuration, credentials, and files outside the managed directories. Local diagnostic logs are distinct from [published job logs](activity-navigation.md#details-and-output).
 
-Expand a runner to check the repositories identified by its pipeline mappings. Missing or conflicting mappings leave directories visible without a cleanup option. Removing a workspace deletes its whole pipeline directory, including nested checkouts. The temporary file and diagnostic log list shows up to 500 eligible files per runner. A partial list still includes the full measured category sizes. Refresh after cleanup to inspect more files.
+Expand a runner to check the repositories identified by its pipeline mappings. Missing or conflicting mappings leave directories visible without a cleanup option. Removing a workspace deletes its whole pipeline directory, including nested checkouts. The temporary file and diagnostic log list shows the 500 oldest eligible files per runner, oldest first. When fewer than 500 files match the age filter, the list shows every match. Category sizes include all measured files. Refresh after cleanup to inspect more files.
 
 ## GitHub
 

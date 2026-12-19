@@ -1,5 +1,6 @@
 //! GitHub REST transport over one keep-alive HTTPS pool, authenticated with the CLI's token.
 use super::commands::run;
+use crate::core::ApiResponseError;
 use anyhow::{bail, Context, Result};
 use std::{
     path::Path,
@@ -131,7 +132,9 @@ impl Api {
                 body: &body,
             }));
         }
-        let body = text.context("GitHub returned invalid or oversized JSON")?;
+        let body = text.context(ApiResponseError(
+            "GitHub returned invalid or oversized JSON",
+        ))?;
         Ok(Reply { body, scopes })
     }
 
@@ -164,9 +167,9 @@ impl Api {
             // Send an explicit empty body; GitHub rejects bodyless POSTs without a length.
             None => self.agent.run(request.body(&[][..])?),
         };
-        result.context(
+        result.context(ApiResponseError(
             "GitHub request failed. Check connectivity, API rate limits, and authorization, then retry",
-        )
+        ))
     }
 
     /// Reads the token from GitHub CLI, which owns sign-in and keychain storage.
