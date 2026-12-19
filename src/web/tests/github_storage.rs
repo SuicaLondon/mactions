@@ -205,3 +205,127 @@ fn detail_reports_unavailable_cache_pages_and_retains_partial_same_name_artifact
     let error = data["caches"]["error"].to_string();
     assert!(error.contains("Actions read"), "{error}");
 }
+
+fn cleanup_request(payload: Value) -> TestRequest {
+    TestRequest::new()
+        .with_method(Method::Post)
+        .with_path("/api/storage/github/cleanup")
+        .with_header(header("Content-Type", "application/json"))
+        .with_header(header("X-Mactions", "1"))
+        .with_header(header("Host", "127.0.0.1:8787"))
+        .with_header(header("Origin", "http://127.0.0.1:8787"))
+        .with_body(payload.to_string().leak())
+}
+
+fn cleanup(manager: &Manager, items: Value) -> Value {
+    let access = storage_access::issue(&manager.root).unwrap();
+    let mut request = cleanup_request(json!({"access":access,"confirm":true,"items":items})).into();
+    let (_, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn deletes_only_reviewed_github_items_by_exact_id_in_each_repository() {
+    let (send, received) = std::sync::mpsc::channel();
+    let (_root, manager) = github(move |seen| {
+        send.send(format!("{} {}", seen.method, seen.path)).unwrap();
+        Reply::status(204, "")
+    });
+    let result = cleanup(
+        &manager,
+        json!([
+            {"kind":"artifact","id":"9007199254740993","repository":"org/a"},
+            {"kind":"cache","id":"93","repository":"org/b"}
+        ]),
+    );
+    assert_eq!(
+        received.try_iter().collect::<Vec<_>>(),
+        [
+            "DELETE /repos/org/a/actions/artifacts/9007199254740993",
+            "DELETE /repos/org/b/actions/caches/93",
+        ]
+    );
+    assert_eq!(
+        result["results"],
+        json!([
+            {"kind":"artifact","id":"9007199254740993","repository":"org/a","status":"deleted","message":""},
+            {"kind":"cache","id":"93","repository":"org/b","status":"deleted","message":""}
+        ])
+    );
+}
+
+#[test]
+fn one_permission_failure_does_not_stop_other_deletions_or_hide_a_missing_target() {
+    let (_root, manager) = github(|seen| match seen.path.as_str() {
+        "/repos/org/a/actions/artifacts/7" => Reply::status(403, "Forbidden"),
+        "/repos/org/a/actions/caches/7" => Reply::status(204, ""),
+        "/repos/org/b/actions/caches/7" => Reply::status(404, "Not Found"),
+        _ => Reply::status(500, "unexpected request"),
+    });
+    let results = &cleanup(
+        &manager,
+        json!([
+            {"kind":"artifact","id":"7","repository":"org/a"},
+            {"kind":"cache","id":"7","repository":"org/a"},
+            {"kind":"cache","id":"7","repository":"org/b"}
+        ]),
+    )["results"];
+    for index in [0, 2] {
+        assert_eq!(results[index]["status"], "failed");
+        assert!(results[index]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Actions write"));
+    }
+    assert_eq!(results[1]["status"], "deleted");
+}
+
+#[test]
+fn github_cleanup_requires_a_confirmed_host_request_even_when_github_allows_writes() {
+    let (send, received) = std::sync::mpsc::channel();
+    let (_root, manager) = github(move |_| {
+        send.send(()).unwrap();
+        Reply::status(204, "")
+    });
+    let access = storage_access::issue(&manager.root).unwrap();
+    let items = json!([{"kind":"artifact","repository":"org/project","id":"7"}]);
+    let confirmed = || cleanup_request(json!({"confirm":true,"access":access,"items":items}));
+    for request in [
+        cleanup_request(json!({"access":access,"items":items})),
+        cleanup_request(json!({"confirm":true,"items":items})),
+        confirmed().with_remote_addr("192.168.1.20:5131".parse().unwrap()),
+        confirmed().with_remote_addr("100.80.1.3:5131".parse().unwrap()),
+        confirmed().with_header(header("X-Forwarded-For", "100.80.1.3")),
+    ] {
+        assert!(route(&mut request.into(), &manager, &Auth::default()).is_err());
+    }
+    assert!(received.try_recv().is_err());
+}
+
+#[test]
+fn cleanup_skips_invalid_or_repeated_github_targets_without_falling_back_to_keys() {
+    let (send, received) = std::sync::mpsc::channel();
+    let (_root, manager) = github(move |seen| {
+        send.send(seen.path.clone()).unwrap();
+        Reply::status(204, "")
+    });
+    let results = &cleanup(
+        &manager,
+        json!([
+            {"repository":"org/r","kind":"cache","id":"42"},
+            {"repository":"org/r","kind":"cache","id":"42"},
+            {"repository":"org/r","kind":"cache","id":"?key=build"},
+            {"repository":"org/r","kind":"cache","id":"0"},
+            {"repository":"org/r","kind":"run","id":"42"},
+            {"repository":"org/../other","kind":"artifact","id":"42"},
+        ]),
+    )["results"];
+    assert_eq!(
+        received.try_iter().collect::<Vec<_>>(),
+        ["/repos/org/r/actions/caches/42"]
+    );
+    assert_eq!(results[0]["status"], "deleted");
+    for item in &results.as_array().unwrap()[1..] {
+        assert_eq!(item["status"], "skipped");
+    }
+}

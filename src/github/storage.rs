@@ -1,6 +1,7 @@
 //! Per-repository Actions storage. Collect item details only for expanded repositories.
-use crate::core::Manager;
+use crate::core::{Manager, Target};
 use anyhow::{bail, ensure, Context, Result};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -124,4 +125,55 @@ pub(crate) fn usage(manager: &Manager, repo: &str) -> Value {
         result["limit_error"] = json!(error.to_string());
     }
     result
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    repository: String,
+    kind: String,
+    id: String,
+}
+
+impl Selection {
+    fn endpoint(&self) -> Option<String> {
+        let repo = Target::new("repo", &self.repository).ok()?;
+        let resource = match self.kind.as_str() {
+            "artifact" => "artifacts",
+            "cache" => "caches",
+            _ => return None,
+        };
+        let id: u64 = self.id.parse().ok()?;
+        if id == 0 || id.to_string() != self.id || repo.name != self.repository {
+            return None;
+        }
+        Some(format!("/repos/{}/actions/{resource}/{id}", repo.name))
+    }
+}
+
+pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
+    let selection: Vec<Selection> = serde_json::from_value(items.clone())?;
+    ensure!(!selection.is_empty(), "Select at least one item");
+    let mut results = Vec::new();
+    let mut seen = HashSet::new();
+    for item in selection {
+        let (status, message) = match item
+            .endpoint()
+            .filter(|path| seen.insert(path.to_ascii_lowercase()))
+        {
+            Some(path) => match manager.backend.api("DELETE", &path, None) {
+                Ok(_) => ("deleted", String::new()),
+                Err(error) => ("failed", error.to_string()),
+            },
+            None => (
+                "skipped",
+                "Invalid or repeated item. Refresh and try again.".to_owned(),
+            ),
+        };
+        results.push(json!({
+            "repository":item.repository,"kind":item.kind,"id":item.id,
+            "status":status,"message":message,
+        }));
+    }
+    Ok(json!({"results":results}))
 }

@@ -1,15 +1,34 @@
+import { useState } from 'react';
+
 import { RefreshButton } from '../../../../shared/ui/controls/buttons/RefreshButton';
 import { ErrorState } from '../../../../shared/ui/feedback/components/ErrorState';
 import { UpdateFailedIndicator } from '../../../../shared/ui/feedback/components/UpdateFailedIndicator';
 import { Skeleton } from '../../../../shared/ui/loading/components/Skeleton';
 import { SkeletonLine } from '../../../../shared/ui/loading/components/SkeletonLine';
 import type { Scope } from '../../../actions/data/types/activity-types';
+import { CleanupActions } from '../../components/CleanupActions';
+import { storageAccess } from '../../models/access';
+import { cleanupKey } from '../../models/cleanup-key';
+import type { CleanupItem } from '../../types/cleanup';
 import { useGitHubStorage } from '../hooks/use-github-storage';
+import type { GitHubSelection } from '../models/selection';
 import { combinedBytes, usageTotal } from '../models/usage';
 import { RepositoryUsageRow } from './RepositoryUsageRow';
 
 export function GitHubStorage({ scope }: { scope: Scope }) {
   const { repositories, names, summaries, loadMore, refresh } = useGitHubStorage(scope);
+  const [selected, setSelected] = useState(() => new Map<string, CleanupItem>());
+  function select(items: CleanupItem[], checked: boolean) {
+    const next = new Map(selected);
+    for (const item of items) {
+      const key = cleanupKey(item);
+      if (checked) next.set(key, item);
+      else next.delete(key);
+    }
+    setSelected(next);
+  }
+  let selection: GitHubSelection | undefined;
+  if (storageAccess()) selection = { selected, select };
   const { data, error } = repositories;
   if (!data && error)
     return <ErrorState title="Could not list repositories" error={error} onRetry={refresh} />;
@@ -100,6 +119,7 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
                   repository={repository}
                   usage={usage}
                   error={error}
+                  selection={selection}
                 />
               ))}
             </tbody>
@@ -111,6 +131,10 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
           Load more repositories
         </button>
       )}
+      <CleanupActions
+        selected={Array.from(selected.values())}
+        onComplete={() => setSelected(new Map())}
+      />
     </section>
   );
 }

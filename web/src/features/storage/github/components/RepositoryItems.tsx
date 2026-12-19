@@ -7,9 +7,16 @@ import { SkeletonLine } from '../../../../shared/ui/loading/components/SkeletonL
 import { StorageAgeFilter } from '../../components/StorageAgeFilter';
 import type { StorageAge } from '../../models/age';
 import { useRepositoryItems } from '../hooks/use-repository-items';
+import type { GitHubSelection } from '../models/selection';
 import { StorageItemList } from './StorageItemList';
 
-export function RepositoryItems({ repository }: { repository: string }) {
+export function RepositoryItems({
+  repository,
+  selection,
+}: {
+  repository: string;
+  selection?: GitHubSelection;
+}) {
   const [days, setDays] = useState<StorageAge>(0);
   const { data, error, isFetching, refetch, dataUpdatedAt } = useRepositoryItems(repository);
   const retry = () => void refetch();
@@ -38,12 +45,21 @@ export function RepositoryItems({ repository }: { repository: string }) {
         <UpdateFailedIndicator error={error} retrying={isFetching} onRetry={retry} />
       </div>
       <StorageItemList
+        repository={repository}
+        selection={selection}
         title="Artifacts"
         listing={data.artifacts}
         days={days}
         scannedAt={dataUpdatedAt}
       />
-      <StorageItemList title="Caches" listing={data.caches} days={days} scannedAt={dataUpdatedAt} />
+      <StorageItemList
+        repository={repository}
+        selection={selection}
+        title="Caches"
+        listing={data.caches}
+        days={days}
+        scannedAt={dataUpdatedAt}
+      />
     </section>
   );
 }

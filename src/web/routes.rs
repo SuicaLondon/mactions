@@ -187,10 +187,12 @@ pub(super) fn route(
     let payload: Value = serde_json::from_slice(&bytes)?;
     if path.starts_with("/api/storage/") {
         super::storage_access::require_local(request, &manager.root, &payload)?;
-        if path == "/api/storage/cleanup" {
-            let result = crate::storage::cleanup(manager, &payload["items"])?;
-            return Ok((200, "application/json; charset=utf-8", result.to_string()));
-        }
+        let result = match path {
+            "/api/storage/cleanup" => crate::storage::cleanup(manager, &payload["items"])?,
+            "/api/storage/github/cleanup" => github::storage::cleanup(manager, &payload["items"])?,
+            _ => anyhow::bail!("Unknown route"),
+        };
+        return Ok((200, "application/json; charset=utf-8", result.to_string()));
     }
     if let Some(result) = super::manager::post(path, &payload, &manager.root)? {
         return Ok((200, "application/json; charset=utf-8", result.to_string()));

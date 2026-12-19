@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { cn } from '../../../../shared/lib/cn';
 import { ChevronIcon } from '../../../../shared/ui/icons/ChevronIcon';
 import { formatBytes } from '../../models/usage';
+import type { GitHubSelection } from '../models/selection';
 import { combinedBytes } from '../models/usage';
 import type { RepositoryUsage } from '../types/usage';
 import { RepositoryItems } from './RepositoryItems';
@@ -15,10 +16,12 @@ function measured(bytes: number | null | undefined) {
 export function RepositoryUsageRow({
   repository,
   usage,
+  selection,
   error,
 }: {
   repository: string;
   usage?: RepositoryUsage;
+  selection?: GitHubSelection;
   error: Error | null;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -89,7 +92,7 @@ export function RepositoryUsageRow({
               'max-md:block max-md:px-2',
             )}
           >
-            <RepositoryItems repository={repository} />
+            <RepositoryItems repository={repository} selection={selection} />
           </td>
         </tr>
       )}

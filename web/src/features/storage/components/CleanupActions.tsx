@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { useCleanup } from '../hooks/use-cleanup';
 import { storageAccess } from '../models/access';
+import { cleanupKey } from '../models/cleanup-key';
 import type { CleanupItem, CleanupResult } from '../types/cleanup';
 import { CleanupReview } from './CleanupReview';
 
@@ -28,9 +29,9 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
     if (!review || isPending) return;
     mutate(review.items, {
       onSuccess: (results) => {
-        const byId = new Map(results.map((result) => [result.id, result]));
+        const byId = new Map(results.map((result) => [cleanupKey(result), result]));
         const updated = review.items.map((item): CleanupItem & CleanupResult => {
-          const result = byId.get(item.id);
+          const result = byId.get(cleanupKey(item));
           if (result) return { ...item, ...result };
           return { ...item, status: 'failed', message: 'Missing cleanup result.' };
         });
@@ -62,11 +63,11 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
         <section aria-label="Cleanup results" aria-live="polite">
           <h3 className="mb-2 text-sm font-semibold">Cleanup results</h3>
           <ul className="m-0 max-h-64 list-none overflow-y-auto p-0">
-            {outcomes.map(({ id, name, status, message }) => (
-              <li key={id} className="flex flex-wrap gap-2 border-b border-line py-2">
-                <span className="grow wrap-anywhere">{name}</span>
-                <strong>{labels[status]}</strong>
-                {message && <span className="w-full text-muted">{message}</span>}
+            {outcomes.map((item) => (
+              <li key={cleanupKey(item)} className="flex flex-wrap gap-2 border-b border-line py-2">
+                <span className="grow wrap-anywhere">{item.name}</span>
+                <strong>{labels[item.status]}</strong>
+                {item.message && <span className="w-full text-muted">{item.message}</span>}
               </li>
             ))}
           </ul>

@@ -1,5 +1,6 @@
 import { PendingLabel } from '../../../shared/ui/controls/buttons/PendingLabel';
 import { ModalDialog } from '../../../shared/ui/dialog/components/ModalDialog';
+import { cleanupKey } from '../models/cleanup-key';
 import { formatBytes } from '../models/usage';
 import type { CleanupItem } from '../types/cleanup';
 
@@ -25,14 +26,22 @@ export function CleanupReview({ items, pending, onCancel, onConfirm }: CleanupRe
             {items.length} item{items.length !== 1 && 's'} · Estimated space: {formatBytes(bytes)}
           </p>
           <ul className="m-0 max-h-64 list-none overflow-y-auto p-0">
-            {items.map(({ id, name, bytes }) => (
-              <li key={id} className="flex justify-between gap-2 border-b border-line py-2">
-                <span className="wrap-anywhere">{name}</span>
-                <span className="shrink-0 tabular-nums">{formatBytes(bytes)}</span>
+            {items.map((item) => (
+              <li
+                key={cleanupKey(item)}
+                className="flex justify-between gap-2 border-b border-line py-2"
+              >
+                <span className="wrap-anywhere">{item.name}</span>
+                <span className="shrink-0 tabular-nums">{formatBytes(item.bytes)}</span>
               </li>
             ))}
           </ul>
-          <p className="text-muted">This cannot be undone.</p>
+          <p className="text-muted">
+            This cannot be undone.
+            {items.some((item) => item.kind === 'artifact') && (
+              <strong className="block text-danger">Deleted artifacts cannot be restored.</strong>
+            )}
+          </p>
           <div className="mt-6 flex justify-end gap-2">
             <button type="button" autoFocus disabled={pending} onClick={onCancel}>
               Cancel

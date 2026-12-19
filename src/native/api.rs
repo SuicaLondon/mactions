@@ -211,6 +211,11 @@ fn failure_message(failure: &Failure) -> &'static str {
         return "Organization approval is required. Ask an organization owner to approve GitHub CLI, then check again";
     }
     if matches!(failure.status, 403 | 404) {
+        if failure.endpoint.contains("/actions/artifacts/")
+            || failure.endpoint.contains("/actions/caches/")
+        {
+            return "GitHub denied access or could not find this item. Check Actions write permissions and refresh.";
+        }
         if failure.endpoint.contains("/actions/artifacts?")
             || failure.endpoint.contains("/actions/caches?")
             || failure.endpoint.ends_with("/actions/cache/usage")
