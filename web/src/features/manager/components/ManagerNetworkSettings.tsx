@@ -65,7 +65,9 @@ export function ManagerNetworkSettings({
         >
           <strong className="font-semibold">There is no dashboard login.</strong> By default, only
           this Mac can open the dashboard. With this on, anyone on your network can control runners
-          and start GitHub authorization with this Mac's account.
+          and start GitHub authorization with this Mac's account. They can also see Storage details
+          such as filenames, repository names, and cache keys. Only enable this on a trusted
+          network.
         </div>
         <p
           role="status"

@@ -7,32 +7,40 @@ import { StatusToast } from './StatusToast';
 
 export function OperationToast({
   notice,
+  cleanup,
   onDismiss,
 }: {
   notice: OperationNotice | null;
+  cleanup?: boolean;
   onDismiss: (id: number) => void;
 }) {
   useNoticeAutoDismiss(notice, onDismiss);
   if (!notice) return null;
   const dismiss = () => onDismiss(notice.id);
   if (notice.state === 'error') {
+    let label = 'Runner operation failed';
+    if (cleanup) label = 'Storage cleanup needs attention';
     return (
       <StatusToast
         tone="error"
-        label="Runner operation failed"
+        label={label}
         icon={<InfoIcon className="size-4 text-danger" />}
         onDismiss={dismiss}
       >
         <p className="m-0 whitespace-pre-wrap text-danger">{notice.message}</p>
-        <p className="mx-0 mt-1 mb-0 text-muted">Check the runner details, then try again.</p>
+        {!cleanup && (
+          <p className="mx-0 mt-1 mb-0 text-muted">Check the runner details, then try again.</p>
+        )}
       </StatusToast>
     );
   }
   if (notice.state === 'success') {
+    let label = 'Runner operation finished';
+    if (cleanup) label = 'Storage cleanup finished';
     return (
       <StatusToast
         tone="neutral"
-        label="Runner operation finished"
+        label={label}
         icon={<CheckIcon className="size-4 text-activity-success" />}
         onDismiss={dismiss}
       >

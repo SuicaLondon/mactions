@@ -14,6 +14,7 @@ pub(super) fn route(
     request: &mut Request,
     manager: &Manager,
     auth: &Auth,
+    storage_key: Option<&str>,
 ) -> Result<(u16, &'static str, String)> {
     let url = request.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
@@ -31,6 +32,24 @@ pub(super) fn route(
             return Ok((200, "application/json; charset=utf-8", result.to_string()));
         }
         let result = match path {
+            "/api/storage/local" => crate::storage::local(manager)?,
+            "/api/storage/github/repositories" => {
+                activity::storage_repositories(manager, &scope()?)?
+            }
+            "/api/storage/github/usage" => github::storage::usage(
+                manager,
+                scope()?
+                    .repository
+                    .as_deref()
+                    .context("Choose a repository")?,
+            ),
+            "/api/storage/github/items" => github::storage::items(
+                manager,
+                scope()?
+                    .repository
+                    .as_deref()
+                    .context("Choose a repository")?,
+            ),
             "/api/runners" => manager.list(param("local") != Some("1"))?,
             "/api/github/connection" => github::connection(manager),
             "/api/github/auth" => auth.status(),
@@ -167,6 +186,20 @@ pub(super) fn route(
     request.as_reader().take(16385).read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= 16384, "Request body is too large");
     let payload: Value = serde_json::from_slice(&bytes)?;
+    if path.starts_with("/api/storage/") {
+        if path == "/api/storage/session" {
+            let session =
+                super::storage_access::exchange(request, &manager.root, storage_key, &payload)?;
+            return Ok((200, "application/json; charset=utf-8", session.to_string()));
+        }
+        super::storage_access::require_local(request, storage_key, &payload)?;
+        let result = match path {
+            "/api/storage/cleanup" => crate::storage::cleanup(manager, &payload["items"])?,
+            "/api/storage/github/cleanup" => github::storage::cleanup(manager, &payload["items"])?,
+            _ => anyhow::bail!("Unknown route"),
+        };
+        return Ok((200, "application/json; charset=utf-8", result.to_string()));
+    }
     if let Some(result) = super::manager::post(path, &payload, &manager.root)? {
         return Ok((200, "application/json; charset=utf-8", result.to_string()));
     }

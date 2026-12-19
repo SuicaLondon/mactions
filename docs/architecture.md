@@ -28,6 +28,8 @@ web/src/
     manager/            Settings, network access, version checks, update progress
                         components/ with update/, hooks/, models/, types/
     replay/             components/{player,graph}/, hooks/, models/, types/
+    storage/            local/ and github/ inventories, session/ for local launch access
+                        shared cleanup components/, hooks/, models/, and types/
   shared/
     api/                HTTP client, wire types, and query configuration
     hooks/              Query visibility, page visibility, and live duration
@@ -51,6 +53,8 @@ Shared client state lives in Zustand stores, one per concern; there are no React
 App hooks, models, and stores live in `hooks/`, `models/`, and `stores/` within their responsibility. Runner snapshot reads, operations, output reads, target discovery, and creation each own their query or mutation lifecycle. Shared query configuration and visibility handling do not depend on Runner or Actions features.
 
 `features/runners/creation` keeps the creation draft, target discovery, registration steps, settings, and action controls together. The opener starts one draft in the creation store for each dialog session, so moving Back preserves entered settings. Step components select their own fields, read the request status through `useMutationState`, and take readiness from the pure `getCreationReadiness` model. Reusable choice and target controls retain explicit props.
+
+Storage strips the single-use launch ticket before restoring navigation. The app waits for the local session exchange before rendering cleanup controls. Both Storage views share a review dialog and keep the latest cleanup result in the mutation cache for each scope so returning to a view restores the outcome.
 
 Pure feature models own page projection, deduplication, filtering, target parsing, status rules, and graph geometry. Query hooks derive these results from cached responses, and views consume the results. Search and History status filters remain client-side; they do not change the server query or its cache key.
 

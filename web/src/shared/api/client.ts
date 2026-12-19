@@ -39,6 +39,16 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
+/** A server error can still leave a write's outcome uncertain. */
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 function errorMessage(data: unknown, status: number) {
   if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
     return data.error;
@@ -57,12 +67,14 @@ export async function request<T>(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Mactions': '1' },
       body: JSON.stringify(payload),
-      // Mutations are intentionally not aborted when a dialog or page observer closes.
+      // Only callers with an explicit deadline pass a signal for POST requests.
+      signal,
+      redirect: 'error',
     };
   }
   const response = await send(path, options);
   const data = await readBody(response);
-  if (!response.ok) throw new Error(errorMessage(data, response.status));
+  if (!response.ok) throw new HttpError(errorMessage(data, response.status), response.status);
   if (data === undefined && response.status !== 204) {
     throw new Error(
       `The server returned an unreadable response (HTTP ${response.status}). Check that the manager is running, then retry.`,

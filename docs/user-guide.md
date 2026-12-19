@@ -55,7 +55,7 @@ Automatic startup begins when the owning account logs in. Enabled runners retain
 
 The dashboard uses `http://localhost:8787` and defaults to local access through `127.0.0.1:8787`. In **Settings → Network access**, enable **Allow access from other devices** to listen on `0.0.0.0:8787`. Saving a changed setting restarts the managed dashboard without stopping runners or their jobs. Turning off LAN access from another device closes that connection; reopen the dashboard on the Mac. A manually started dashboard needs a manual restart after saving.
 
-There is no mactions login or application-level access control. Every device that can reach the dashboard receives full management access using the host account's GitHub permissions.
+There is no mactions login. Every device that can reach the dashboard can manage runners using the host account's GitHub permissions. Anyone with dashboard access can also see Storage details, including filenames, workspace and repository names, artifact names, and cache keys. Limit access to trusted devices. Storage cleanup requires a local launch on the Mac.
 
 ## Update and uninstall
 
@@ -177,6 +177,12 @@ Mutation checkpoints are written atomically. If setup fails, use `./mactions ret
 If registration was interrupted, mactions recovers the ID from `.runner`. If that identity is missing but a matching name exists on GitHub, it preserves files instead of claiming or deleting an unproven registration. Inspect that registration on GitHub before retrying. An authenticated runner list with no matching name permits cleanup/re-registration. Losing GitHub access never counts as proof that registration was removed.
 
 The displayed version is the version initially installed by mactions. The official runner may subsequently update itself. Its updater, job execution, and logs are not replaced by this manager.
+
+## Storage
+
+Open **Storage** or press `3`. **Local** shows disk usage by managed runner and the shared download cache. **GitHub** groups artifacts and caches by repository using the current scope. Use **Refresh** for an updated scan. Local usage works without GitHub access.
+
+For cleanup, run `mactions open` on the host Mac and use the tab it opens. Stop a runner before selecting its workspaces, temporary files, or diagnostic logs. Shared downloads can be cleared between installations. Review the selected items and estimated space before confirming. Deleted GitHub artifacts cannot be restored. Remote browsers can inspect both views. See [Storage](storage.md) for the age filters, limits, and access rules.
 
 ## Runners, Runs, and Job History
 

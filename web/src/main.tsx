@@ -9,7 +9,7 @@ import { startAppSession } from './app/session/start-app-session';
 import { createQueryClient } from './shared/api/query-client';
 
 const client = createQueryClient();
-startAppSession();
+await startAppSession();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={client}>

@@ -1,6 +1,6 @@
 # Design
 
-The web UI looks and behaves like a small macOS utility window: the system font, 12px UI text, light grey chrome around a white content surface, native-style buttons, and a segmented control for Runners and Runs. Hierarchy comes from weight, surface tone, and hairline dividers rather than colour or size. Read [styling](agents/styling.md) for how these rules are written in Tailwind.
+The web UI looks and behaves like a small macOS utility window: the system font, 12px UI text, light grey chrome around a white content surface, native-style buttons, and a segmented control for Runners, Runs, and Storage. Hierarchy comes from weight, surface tone, and hairline dividers rather than colour or size. Read [styling](agents/styling.md) for how these rules are written in Tailwind.
 
 ## Layout stability
 
@@ -51,7 +51,7 @@ Emphasis within content uses weight, not a larger size.
 
 ## Layout
 
-- The header holds the title, the Runners/Runs segmented control, and the account, shortcuts, settings, and data directory actions. Detail pages add a row below it with Back and breadcrumbs. Below md the row shows Back and the full title of the selected Job or Step instead of breadcrumbs; on a Run overview the compact run header directly below names the Run, so the row holds Back alone.
+- The header holds the title, the Runners/Runs/Storage segmented control, and the account, shortcuts, settings, and data directory actions. Detail pages add a row below it with Back and breadcrumbs. Below md the row shows Back and the full title of the selected Job or Step instead of breadcrumbs; on a Run overview the compact run header directly below names the Run, so the row holds Back alone.
 - Add runner is the primary button in the Runners table header, beside Refresh.
 - The runner details panel is 320px wide. It sits beside the list at `xl` (1280px) and wider, overlays the list below `xl`, and fills the width on phones.
 - Spacing follows a 4px base: 4–12px gaps, 12px horizontal table padding (8px below `md`), 38px single-line table rows (two-line list rows are 56px for runners and 64px for runs and history), and 24px dialog padding.

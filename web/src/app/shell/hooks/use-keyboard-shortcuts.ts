@@ -43,6 +43,9 @@ export function useKeyboardShortcuts({ onShowShortcuts }: { onShowShortcuts: () 
       case '2':
         changeView('runs');
         return true;
+      case '3':
+        changeView('storage');
+        return true;
       case 'r':
       case 'R': {
         const refresh = findRefreshButton();

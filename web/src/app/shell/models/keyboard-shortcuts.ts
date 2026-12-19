@@ -5,6 +5,7 @@ export const keyboardShortcutGroups = [
       { key: '/', description: 'Search the current list' },
       { key: '1', description: 'Show Runners' },
       { key: '2', description: 'Show Runs' },
+      { key: '3', description: 'Show Storage' },
       { key: 'r', description: 'Refresh the current page' },
       { key: 'n', description: 'Add a runner' },
       { key: 'j / k', description: 'Next / previous row' },

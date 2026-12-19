@@ -59,7 +59,10 @@ impl Backend for Native {
         }
         if method == "DELETE" {
             // A successful list with the ID absent is an idempotent delete, unlike a raw 404.
-            if let Some((base, id)) = endpoint.rsplit_once('/') {
+            if let Some((base, id)) = endpoint
+                .rsplit_once('/')
+                .filter(|(base, _)| base.ends_with("/actions/runners"))
+            {
                 let id: u64 = id.parse()?;
                 let list = self.api("GET", &format!("{base}?per_page=100"), None)?;
                 if !list["runners"]

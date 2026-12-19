@@ -260,6 +260,7 @@ export function parseLocation(hash: string): PageLocation | null {
   }
   let pages: PageContent[] | null = null;
   let view: View = 'runs';
+  if (segments.length === 1 && segments[0] === 'storage') return { view: 'storage', pages: [list] };
   if (segments[0] === 'runners') {
     pages = parseRunners(segments.slice(1), params);
     view = 'runners';

@@ -13,6 +13,7 @@ pub use inventory::{runners, work};
 pub use jobs::{job, job_history};
 pub(crate) use read::parallel_reads;
 pub use runs::{run, runs, runs_filtered};
+pub(crate) use scope::storage_repositories;
 pub use scope::{repositories, Scope};
 pub use topology::run_graph;
 

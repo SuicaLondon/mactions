@@ -1,5 +1,6 @@
 //! GitHub JSON requests and safe published-log downloads through GitHub CLI.
 use super::{commands::run_with_limit, Native};
+use crate::core::ApiResponseError;
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 use std::{process::Command, time::Duration};
@@ -57,7 +58,9 @@ impl Native {
         if reply.body.trim().is_empty() {
             return Ok(Value::Null);
         }
-        serde_json::from_str(&reply.body).context("GitHub returned invalid or oversized JSON")
+        serde_json::from_str(&reply.body).context(ApiResponseError(
+            "GitHub returned invalid or oversized JSON",
+        ))
     }
 
     /// Fetches the signed-in user with the classic OAuth scopes GitHub reports in its headers.

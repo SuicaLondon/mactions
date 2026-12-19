@@ -1,5 +1,6 @@
 //! GitHub REST transport over one keep-alive HTTPS pool, authenticated with the CLI's token.
 use super::commands::run;
+use crate::core::ApiResponseError;
 use anyhow::{bail, Context, Result};
 use std::{
     path::Path,
@@ -34,6 +35,7 @@ pub(super) struct Reply {
 }
 
 struct Failure<'a> {
+    endpoint: &'a str,
     status: u16,
     needed_scopes: &'a str,
     granted_scopes: &'a str,
@@ -107,21 +109,37 @@ impl Api {
             .contains_key("x-oauth-scopes")
             .then(|| scope_list(&granted_scopes));
         let sso = response.headers().contains_key("x-github-sso");
+        let exhausted = header("x-ratelimit-remaining") == "0";
         let text = response
             .body_mut()
             .with_config()
             .limit(RESPONSE_LIMIT)
             .read_to_string();
         if !(200..300).contains(&status) {
-            bail!(failure_message(&Failure {
+            let body = text.unwrap_or_default();
+            if status == 429
+                || (status == 403
+                    && (exhausted || body.to_ascii_lowercase().contains("rate limit")))
+            {
+                bail!("GitHub rate limit reached. Wait before refreshing.");
+            }
+            let message = failure_message(&Failure {
+                endpoint,
                 status,
                 needed_scopes: &needed_scopes,
                 granted_scopes: &granted_scopes,
                 sso,
-                body: &text.unwrap_or_default(),
-            }));
+                body: &body,
+            });
+            // A gateway can fail after GitHub has already applied the deletion.
+            if method == "DELETE" && response.status().is_server_error() {
+                bail!(ApiResponseError(message));
+            }
+            bail!(message);
         }
-        let body = text.context("GitHub returned invalid or oversized JSON")?;
+        let body = text.context(ApiResponseError(
+            "GitHub returned invalid or oversized JSON",
+        ))?;
         Ok(Reply { body, scopes })
     }
 
@@ -154,9 +172,9 @@ impl Api {
             // Send an explicit empty body; GitHub rejects bodyless POSTs without a length.
             None => self.agent.run(request.body(&[][..])?),
         };
-        result.context(
+        result.context(ApiResponseError(
             "GitHub request failed. Check connectivity, API rate limits, and authorization, then retry",
-        )
+        ))
     }
 
     /// Reads the token from GitHub CLI, which owns sign-in and keychain storage.
@@ -201,6 +219,20 @@ fn failure_message(failure: &Failure) -> &'static str {
         return "Organization approval is required. Ask an organization owner to approve GitHub CLI, then check again";
     }
     if matches!(failure.status, 403 | 404) {
+        if failure.endpoint.contains("/actions/artifacts/")
+            || failure.endpoint.contains("/actions/caches/")
+        {
+            return "GitHub denied access or could not find this item. Check Actions write permissions and refresh.";
+        }
+        if failure.endpoint.contains("/actions/artifacts?")
+            || failure.endpoint.contains("/actions/caches?")
+            || failure.endpoint.ends_with("/actions/cache/usage")
+        {
+            return "GitHub denied access or could not find this repository. Check Actions read permissions.";
+        }
+        if failure.endpoint.ends_with("/actions/cache/storage-limit") {
+            return "Check repository Administration read permissions.";
+        }
         // A 404 can hide an inaccessible repository; it is never sufficient proof of deletion.
         return "GitHub denied access or could not find the target. Check the target and runner administration permissions (repository Administration or organization Self-hosted runners). SSO or organization approval may also be required";
     }
@@ -284,6 +316,7 @@ mod tests {
 
     fn message(status: u16, needed: &str, granted: &str, body: &str) -> &'static str {
         failure_message(&Failure {
+            endpoint: "",
             status,
             needed_scopes: needed,
             granted_scopes: granted,

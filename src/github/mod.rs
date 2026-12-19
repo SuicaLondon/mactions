@@ -3,6 +3,7 @@ mod account;
 mod auth;
 mod jobs;
 mod logs;
+pub(crate) mod storage;
 
 pub use account::{capabilities, connection, targets};
 pub use auth::Auth;

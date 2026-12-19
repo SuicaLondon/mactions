@@ -37,6 +37,7 @@ export function pageLabel(page: Page, view: AppPreferences['view']) {
   switch (page.type) {
     case 'list':
       if (view === 'runners') return 'Runners';
+      if (view === 'storage') return 'Storage';
       return 'Runs';
     case 'runner':
       return page.runner.name;

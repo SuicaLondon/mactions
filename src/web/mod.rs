@@ -1,6 +1,8 @@
 //! Embedded frontend serving and the local HTTP API.
 mod manager;
 mod routes;
+mod storage_access;
+pub(crate) use storage_access::launch_url;
 
 use crate::{core::Manager, github::Auth};
 use anyhow::Result;
@@ -27,6 +29,7 @@ pub fn serve(manager: Arc<Manager>, address: &str) -> Result<()> {
     let server = Arc::new(
         Server::http(address).map_err(|e| anyhow::anyhow!("Could not listen on {address}: {e}"))?,
     );
+    let storage_key = storage_access::for_listener(&manager.root, server.server_addr().to_ip());
     SHUTDOWN.store(false, Ordering::SeqCst);
     // The signal handler only sets a lock-free flag. Workers finish their current operation.
     unsafe {
@@ -46,10 +49,11 @@ pub fn serve(manager: Arc<Manager>, address: &str) -> Result<()> {
         let server = server.clone();
         let manager = manager.clone();
         let auth = auth.clone();
+        let storage_key = storage_key.clone();
         workers.push(thread::spawn(move || {
             while !SHUTDOWN.load(Ordering::SeqCst) {
                 match server.recv_timeout(Duration::from_millis(250)) {
-                    Ok(Some(request)) => handle(request, &manager, &auth),
+                    Ok(Some(request)) => handle(request, &manager, &auth, storage_key.as_deref()),
                     Ok(None) => (),
                     Err(_) => break,
                 }
@@ -66,7 +70,7 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name, value).expect("Static HTTP header")
 }
 
-fn handle(mut request: Request, manager: &Manager, auth: &Auth) {
+fn handle(mut request: Request, manager: &Manager, auth: &Auth, storage_key: Option<&str>) {
     if request.method() == &Method::Get {
         let path = request.url().split('?').next().unwrap_or("/");
         let path = if path == "/" { "/index.html" } else { path };
@@ -83,7 +87,7 @@ fn handle(mut request: Request, manager: &Manager, auth: &Auth) {
             return;
         }
     }
-    let result = route(&mut request, manager, auth);
+    let result = route(&mut request, manager, auth, storage_key);
     let (status, content_type, body) = match result {
         Ok(response) => response,
         Err(error) => {
