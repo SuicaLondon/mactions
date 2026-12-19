@@ -1,6 +1,7 @@
 //! Embedded frontend serving and the local HTTP API.
 mod manager;
 mod routes;
+pub(crate) mod storage_access;
 
 use crate::{core::Manager, github::Auth};
 use anyhow::Result;
@@ -27,6 +28,7 @@ pub fn serve(manager: Arc<Manager>, address: &str) -> Result<()> {
     let server = Arc::new(
         Server::http(address).map_err(|e| anyhow::anyhow!("Could not listen on {address}: {e}"))?,
     );
+    storage_access::issue(&manager.root)?;
     SHUTDOWN.store(false, Ordering::SeqCst);
     // The signal handler only sets a lock-free flag. Workers finish their current operation.
     unsafe {

@@ -574,7 +574,7 @@ pub fn open(root: &Path) -> Result<Value> {
         response = start(root)?;
     }
     ensure!(response["running"] == true, "The manager is installed for the next login. Log in to this Mac before opening its dashboard");
-    checked(Command::new("/usr/bin/open").arg("http://127.0.0.1:8787"))?;
+    checked(Command::new("/usr/bin/open").arg(crate::web::storage_access::launch_url(root)))?;
     Ok(response)
 }
 
