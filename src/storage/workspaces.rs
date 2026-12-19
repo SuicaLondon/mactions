@@ -25,9 +25,7 @@ pub(super) struct Project {
     bytes: u64,
 }
 
-fn repository(work: &File, owner: &File, user: &str, repo: &str) -> Option<String> {
-    let full = format!("{user}/{repo}");
-    Target::new("repo", &full).ok()?;
+fn mapping(owner: &File, repo: &str) -> Option<Value> {
     let dir = open_at(owner, repo, true).ok()?;
     let file = open_at(&dir, "PipelineFolder.json", false).ok()?;
     let meta = file.metadata().ok()?;
@@ -36,8 +34,12 @@ fn repository(work: &File, owner: &File, user: &str, repo: &str) -> Option<Strin
     }
     let mut data = Vec::new();
     file.take(65536).read_to_end(&mut data).ok()?;
-    let record: Value =
-        serde_json::from_slice(data.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&data)).ok()?;
+    serde_json::from_slice(data.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&data)).ok()
+}
+
+fn repository(work: &File, user: &str, repo: &str, record: &Value) -> Option<String> {
+    let full = format!("{user}/{repo}");
+    Target::new("repo", &full).ok()?;
     if !record["repositoryName"]
         .as_str()?
         .eq_ignore_ascii_case(&full)
@@ -74,25 +76,37 @@ fn claims(work: &Path, parent: &File) -> anyhow::Result<HashMap<String, Option<S
         return Ok(owners);
     }
     let mappings = open_at(parent, MAPPING, true)?;
+    let mut total = 0;
     for (count, entry) in fs::read_dir(&path)?.enumerate() {
         anyhow::ensure!(count < LIMIT, "Too many mapping owners");
         let entry = entry?;
+        if entry.file_type()?.is_file() {
+            continue;
+        }
         let user = entry
             .file_name()
             .into_string()
             .map_err(|_| anyhow::anyhow!("Invalid owner"))?;
         let owner = open_at(&mappings, &user, true)?;
         for child in fs::read_dir(entry.path())? {
-            anyhow::ensure!(owners.len() < LIMIT, "Too many repository mappings");
+            total += 1;
+            anyhow::ensure!(total <= LIMIT, "Too many repository mappings");
             let repo = child?
                 .file_name()
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("Invalid repository"))?;
+            let record = mapping(&owner, &repo).unwrap_or_default();
+            // A conflicting record also disqualifies the other directory it claims.
+            if let Some(other) = record["pipelineDirectory"].as_str() {
+                if other != repo {
+                    owners.insert(other.to_ascii_lowercase(), None);
+                }
+            }
             // Repositories from different owners can share a pipeline directory.
             owners
                 .entry(repo.to_ascii_lowercase())
                 .and_modify(|owner| *owner = None)
-                .or_insert_with(|| repository(parent, &owner, &user, &repo));
+                .or_insert_with(|| repository(parent, &user, &repo, &record));
         }
     }
     Ok(owners)
