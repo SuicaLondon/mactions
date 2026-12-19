@@ -6,7 +6,6 @@ import { Skeleton } from '../../../shared/ui/loading/components/Skeleton';
 import { SkeletonLine } from '../../../shared/ui/loading/components/SkeletonLine';
 import { useLocalStorage } from '../hooks/use-local-storage';
 import { LocalCleanup } from './LocalCleanup';
-import { RunnerUsageTable } from './RunnerUsageTable';
 import { VolumeUsage } from './VolumeUsage';
 
 export function LocalStorage() {
@@ -42,10 +41,6 @@ export function LocalStorage() {
               Incomplete scan. Some files could not be measured. Check access and refresh.
             </p>
           )}
-          <div>
-            <h3 className="mb-2 text-sm font-semibold">Managed runners</h3>
-            <RunnerUsageTable runners={data.runners} />
-          </div>
           <LocalCleanup usage={data} scannedAt={dataUpdatedAt} />
           <p className="m-0 text-muted" role="status">
             {isFetching && 'Scanning… '}

@@ -50,7 +50,7 @@ pub(super) fn archive(path: &Path, meta: &fs::Metadata) -> Option<Archive> {
 }
 
 pub(super) fn remove(root: &Path, id: &str) -> anyhow::Result<bool> {
-    use std::{ffi::CString, io, os::fd::AsRawFd};
+    use std::io;
     let cache = root.join("downloads");
     let device = root.metadata()?.dev();
     match cache.symlink_metadata() {
@@ -73,11 +73,7 @@ pub(super) fn remove(root: &Path, id: &str) -> anyhow::Result<bool> {
         if archive(&entry.path(), &file.metadata()?).is_none_or(|file| file.id != id) {
             return Ok(false);
         }
-        let name = CString::new(candidate.name)?;
-        // SAFETY: directory and the single, null-terminated filename live throughout unlinkat.
-        if unsafe { libc::unlinkat(directory.as_raw_fd(), name.as_ptr(), 0) } != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
+        crate::local_files::unlink_at(&directory, &candidate.name, false)?;
         return Ok(true);
     }
     Ok(false)

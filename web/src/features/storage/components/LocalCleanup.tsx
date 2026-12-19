@@ -2,10 +2,12 @@ import { useState } from 'react';
 
 import { storageAccess } from '../models/access';
 import { formatBytes } from '../models/usage';
+import { workspaceItems } from '../models/workspaces';
 import type { CleanupItem } from '../types/cleanup';
 import type { LocalUsage } from '../types/local-storage';
 import { CleanupActions } from './CleanupActions';
 import { RunnerFiles } from './RunnerFiles';
+import { RunnerUsageTable } from './RunnerUsageTable';
 
 export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedAt: number }) {
   const [selected, setSelected] = useState(() => new Set<string>());
@@ -16,6 +18,7 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
       .filter((file) => selected.has(file.id) && runner.stopped)
       .map((file) => ({ ...file, name: `${runner.name} (#${runner.id}) · ${file.name}` })),
   );
+  const otherItems = [...archives, ...usage.runners.flatMap(workspaceItems)];
   const otherBytes = usage.downloads - archives.reduce((total, item) => total + item.bytes, 0);
   const allSelected = archives.every((item) => selected.has(item.id));
   function select(items: CleanupItem[], checked: boolean) {
@@ -29,6 +32,10 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
 
   return (
     <div>
+      <section className="mb-4">
+        <h3 className="mb-2 text-sm font-semibold">Managed runners</h3>
+        <RunnerUsageTable runners={usage.runners} selected={selected} onSelect={select} />
+      </section>
       <RunnerFiles
         runners={usage.runners}
         scannedAt={scannedAt}
@@ -69,7 +76,7 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
         <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
       )}
       <CleanupActions
-        selected={[...files, ...archives.filter((item) => selected.has(item.id))]}
+        selected={[...files, ...otherItems.filter((item) => selected.has(item.id))]}
         onComplete={() => setSelected(new Set())}
       />
     </div>

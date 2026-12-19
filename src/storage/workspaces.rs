@@ -1,0 +1,227 @@
+//! Match project directories to the runner's pipeline records, independently of registration.
+use crate::{
+    core::{Manager, Runner, Target},
+    local_files::{open_at, open_directory, unlink_at},
+};
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::os::unix::fs::MetadataExt;
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs::{self, File},
+    io::Read,
+    path::Path,
+};
+
+const LIMIT: usize = 1000;
+const MAPPING: &str = "_PipelineMapping";
+
+#[derive(Serialize)]
+pub(super) struct Project {
+    pub(super) id: Option<String>,
+    directory: String,
+    repository: Option<String>,
+    bytes: u64,
+}
+
+fn repository(work: &File, owner: &File, user: &str, repo: &str) -> Option<String> {
+    let full = format!("{user}/{repo}");
+    Target::new("repo", &full).ok()?;
+    let dir = open_at(owner, repo, true).ok()?;
+    let file = open_at(&dir, "PipelineFolder.json", false).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 65536 {
+        return None;
+    }
+    let mut data = Vec::new();
+    file.take(65536).read_to_end(&mut data).ok()?;
+    let record: Value =
+        serde_json::from_slice(data.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&data)).ok()?;
+    if !record["repositoryName"]
+        .as_str()?
+        .eq_ignore_ascii_case(&full)
+        || record["pipelineDirectory"] != repo
+    {
+        return None;
+    }
+    let workspace = record["workspaceDirectory"].as_str()?;
+    let mut primary = false;
+    for (name, checkout) in record["repositories"].as_object()? {
+        let path = checkout["repositoryPath"].as_str()?;
+        let mut parts = path.split('/');
+        if parts.next()? != repo {
+            return None;
+        }
+        let mut folder = open_at(work, repo, true).ok()?;
+        for part in parts {
+            folder = open_at(&folder, part, true).ok()?;
+        }
+        if name.eq_ignore_ascii_case(&full) {
+            if primary || path != workspace {
+                return None;
+            }
+            primary = true;
+        }
+    }
+    primary.then_some(full)
+}
+
+fn claims(work: &Path, parent: &File) -> anyhow::Result<HashMap<String, Option<String>>> {
+    let mut owners = HashMap::new();
+    let path = work.join(MAPPING);
+    if !path.try_exists()? {
+        return Ok(owners);
+    }
+    let mappings = open_at(parent, MAPPING, true)?;
+    for (count, entry) in fs::read_dir(&path)?.enumerate() {
+        anyhow::ensure!(count < LIMIT, "Too many mapping owners");
+        let entry = entry?;
+        let user = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("Invalid owner"))?;
+        let owner = open_at(&mappings, &user, true)?;
+        for child in fs::read_dir(entry.path())? {
+            anyhow::ensure!(owners.len() < LIMIT, "Too many repository mappings");
+            let repo = child?
+                .file_name()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("Invalid repository"))?;
+            // Repositories from different owners can share a pipeline directory.
+            owners
+                .entry(repo.to_ascii_lowercase())
+                .and_modify(|owner| *owner = None)
+                .or_insert_with(|| repository(parent, &owner, &user, &repo));
+        }
+    }
+    Ok(owners)
+}
+
+pub(super) fn inventory(runner: &Runner) -> anyhow::Result<BTreeMap<String, Project>> {
+    let root = &runner.path;
+    let path = root.join("_work");
+    let mut projects = BTreeMap::new();
+    if !path.try_exists()? {
+        return Ok(projects);
+    }
+    let work = open_at(&open_directory(root)?, "_work", true)?;
+    let owners = claims(&path, &work)?;
+    for entry in fs::read_dir(&path)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("Invalid workspace"))?;
+        if !entry.file_type()?.is_dir()
+            || ["_temp", "_actions", "_tool", "_update", MAPPING]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key))
+        {
+            continue;
+        }
+        anyhow::ensure!(projects.len() < LIMIT, "Too many workspaces");
+        let repository = owners
+            .get(&name.to_ascii_lowercase())
+            .cloned()
+            .flatten()
+            .filter(|full| full.rsplit('/').next() == Some(name.as_str()));
+        let meta = entry.metadata()?;
+        let id = repository
+            .as_ref()
+            .map(|repo| identity(runner, repo, &meta));
+        projects.insert(
+            name.clone(),
+            Project {
+                id,
+                directory: name,
+                repository,
+                bytes: 0,
+            },
+        );
+    }
+    Ok(projects)
+}
+
+pub(super) fn count(projects: &mut BTreeMap<String, Project>, relative: &Path, bytes: u64) {
+    let Some(name) = relative
+        .strip_prefix("_work")
+        .ok()
+        .and_then(|path| path.iter().next()?.to_str())
+    else {
+        return;
+    };
+    if let Some(project) = projects.get_mut(name) {
+        project.bytes = project.bytes.saturating_add(bytes);
+    }
+}
+
+fn identity(runner: &Runner, repository: &str, meta: &fs::Metadata) -> String {
+    let signature = format!(
+        "{}:{repository}:{}:{}:{}:{}",
+        runner.id,
+        meta.dev(),
+        meta.ino(),
+        meta.ctime(),
+        meta.ctime_nsec()
+    );
+    format!("{}:{:x}", runner.id, Sha256::digest(signature))
+}
+
+pub(super) fn remove(manager: &Manager, id: &str) -> anyhow::Result<bool> {
+    let Some(runner_id) = id
+        .split_once(':')
+        .and_then(|(runner, _)| runner.parse().ok())
+    else {
+        return Ok(false);
+    };
+    let Ok(runner) = manager.get(runner_id) else {
+        return Ok(false);
+    };
+    let Some(project) = inventory(&runner)?
+        .into_values()
+        .find(|item| item.id.as_deref() == Some(id))
+    else {
+        return Ok(false);
+    };
+    let Some(repository) = project.repository else {
+        return Ok(false);
+    };
+    let work = open_at(&open_directory(&runner.path)?, "_work", true)?;
+    let root = open_at(&work, &project.directory, true)?;
+    let meta = root.metadata()?;
+    if identity(&runner, &repository, &meta) != id
+        || meta.dev() != manager.root.metadata()?.dev()
+        || !super::stopped(manager, &runner)
+    {
+        return Ok(false);
+    }
+    let path = runner.path.join("_work").join(&project.directory);
+    remove_contents(&root, &path, meta.dev(), 0)?;
+    unlink_at(&work, &project.directory, true)?;
+    Ok(true)
+}
+
+// Only use paths to discover names. All writes are relative to pinned directories,
+// and a symlink within a checkout is unlinked without opening its target.
+fn remove_contents(parent: &File, path: &Path, device: u64, depth: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(depth < 128, "Workspace nesting exceeds the scan limit");
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("Invalid workspace entry"))?;
+        let directory = entry.file_type()?.is_dir();
+        if directory {
+            let child = open_at(parent, &name, true)?;
+            anyhow::ensure!(
+                child.metadata()?.dev() == device,
+                "Workspace contains another volume"
+            );
+            remove_contents(&child, &entry.path(), device, depth + 1)?;
+        }
+        unlink_at(parent, &name, directory)?;
+    }
+    Ok(())
+}

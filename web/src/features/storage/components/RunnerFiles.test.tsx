@@ -77,6 +77,8 @@ it('reviews visible files across stopped runners and shared downloads while prot
     name: 'Builder',
     files: [{ ...files[3], id: 'second' }],
     files_truncated: true,
+    projects: [{ id: 'project', directory: 'app', repository: 'tools/app', bytes: 1000 }],
+    workspaces: 1000,
   };
   const active = {
     ...runner,
@@ -103,7 +105,7 @@ it('reviews visible files across stopped runners and shared downloads while prot
     if (path === '/api/storage/cleanup') {
       calls.push(JSON.parse(String(options?.body)));
       return response({
-        results: ['three', 'four', 'second', 'download'].map((id) => ({
+        results: ['three', 'four', 'second', 'download', 'project'].map((id) => ({
           id,
           status: 'deleted',
           message: '',
@@ -119,9 +121,11 @@ it('reviews visible files across stopped runners and shared downloads while prot
   await user.click(screen.getByRole('checkbox', { name: /Select visible files for Mac mini/ }));
   await user.click(screen.getByRole('checkbox', { name: /Builder.*_work\/_temp\/input/ }));
   await user.click(screen.getByRole('checkbox', { name: archive.name }));
+  await user.click(screen.getByRole('button', { name: 'Workspaces on Builder' }));
+  await user.click(screen.getByRole('checkbox', { name: /Builder.*tools\/app/ }));
   await user.click(screen.getByRole('button', { name: 'Review cleanup' }));
   const preview = within(screen.getByRole('dialog'));
-  expect(preview.getByText(/4 items · Estimated space: 5 KB/)).toBeVisible();
+  expect(preview.getByText(/5 items · Estimated space: 6 KB/)).toBeVisible();
   expect(preview.getByText(/Mac mini.*logs\/stdout.log/)).toBeVisible();
   expect(preview.getByText(/Builder.*input/)).toBeVisible();
   expect(preview.getByText(archive.name)).toBeVisible();
@@ -138,6 +142,7 @@ it('reviews visible files across stopped runners and shared downloads while prot
         { id: 'four', kind: 'temporary' },
         { id: 'second', kind: 'temporary' },
         { id: 'download', kind: 'download' },
+        { id: 'project', kind: 'workspace' },
       ],
     },
   ]);

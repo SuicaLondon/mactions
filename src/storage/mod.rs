@@ -1,6 +1,7 @@
 //! On-demand disk usage of this Mac's managed runners.
 mod downloads;
 mod files;
+mod workspaces;
 
 use crate::core::{Manager, Runner};
 use anyhow::{ensure, Result};
@@ -90,17 +91,28 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
     for runner in manager.records()? {
         let mut usage = Usage::default();
         let mut files = files::Inventory::default();
+        let projects = workspaces::inventory(&runner);
+        let enumerated = projects.is_ok();
+        let mut projects = projects.unwrap_or_default();
         let complete = scan.walk(&runner.path, 0, &mut |path, meta| {
             if let Ok(relative) = path.strip_prefix(&runner.path) {
                 usage.add(relative, meta.len());
+                workspaces::count(&mut projects, relative, meta.len());
                 files.record(runner.id, relative, meta);
             }
-        });
+        }) && enumerated;
         incomplete |= !complete;
         let mut row = serde_json::to_value(usage)?;
         row["id"] = json!(runner.id);
         row["name"] = json!(runner.name);
-        row["stopped"] = json!(stopped(manager, &runner));
+        let stopped = stopped(manager, &runner);
+        row["stopped"] = json!(stopped);
+        if !stopped || !complete {
+            for project in projects.values_mut() {
+                project.id = None;
+            }
+        }
+        row["projects"] = json!(projects.into_values().collect::<Vec<_>>());
         row["files"] = json!(files.items);
         row["files_truncated"] = json!(files.truncated);
         row["incomplete"] = json!(!complete);
@@ -156,6 +168,7 @@ pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
             Ok(_) => match item.kind.as_str() {
                 "download" => downloads::remove(&manager.root, &item.id),
                 "temporary" | "log" => files.remove(manager, item, &selection),
+                "workspace" => workspaces::remove(manager, &item.id),
                 _ => Ok(false),
             },
         };

@@ -1,6 +1,7 @@
 mod files;
 mod github_storage;
 mod local_runner;
+mod workspaces;
 
 use super::*;
 use crate::native::Native;

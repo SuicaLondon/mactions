@@ -5,11 +5,12 @@ export interface RunnerFile extends CleanupItem {
 }
 
 export interface RunnerUsage {
-  stopped?: boolean;
   files?: RunnerFile[];
   files_truncated?: boolean;
   id: number;
   name: string;
+  stopped?: boolean;
+  projects?: Workspace[];
   installation: number;
   workspaces: number;
   logs: number;
@@ -24,4 +25,11 @@ export interface LocalUsage {
   downloads_incomplete: boolean;
   runners: RunnerUsage[];
   incomplete: boolean;
+}
+
+interface Workspace {
+  directory: string;
+  bytes: number;
+  repository: string | null;
+  id: string | null;
 }
