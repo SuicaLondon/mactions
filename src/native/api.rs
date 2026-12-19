@@ -123,14 +123,19 @@ impl Api {
             {
                 bail!("GitHub rate limit reached. Wait before refreshing.");
             }
-            bail!(failure_message(&Failure {
+            let message = failure_message(&Failure {
                 endpoint,
                 status,
                 needed_scopes: &needed_scopes,
                 granted_scopes: &granted_scopes,
                 sso,
                 body: &body,
-            }));
+            });
+            // A gateway can fail after GitHub has already applied the deletion.
+            if method == "DELETE" && response.status().is_server_error() {
+                bail!(ApiResponseError(message));
+            }
+            bail!(message);
         }
         let body = text.context(ApiResponseError(
             "GitHub returned invalid or oversized JSON",
