@@ -1,3 +1,5 @@
+mod github_storage;
+
 use super::*;
 use crate::native::Native;
 use tiny_http::TestRequest;

@@ -68,6 +68,11 @@ pub fn repositories(manager: &Manager, scope: &Scope, page: u64) -> Result<Value
     )
 }
 
+pub(crate) fn storage_repositories(manager: &Manager, scope: &Scope) -> Result<Value> {
+    let resolved = discover(manager, scope)?;
+    Ok(json!({"repositories":resolved.repositories, "messages":resolved.messages}))
+}
+
 pub(super) struct Resolved {
     pub(super) repositories: Vec<String>,
     pub(super) targets: Vec<Target>,
@@ -76,6 +81,14 @@ pub(super) struct Resolved {
 }
 
 pub(super) fn resolve(manager: &Manager, scope: &Scope) -> Result<Resolved> {
+    let mut resolved = discover(manager, scope)?;
+    if scope.organization.is_none() && scope.repository.is_none() {
+        resolved.messages.insert(0, "Scope includes repositories and organizations registered to managed runners on this device. Choose an organization or repository to browse another scope.".into());
+    }
+    Ok(resolved)
+}
+
+fn discover(manager: &Manager, scope: &Scope) -> Result<Resolved> {
     let mut resolved = Resolved {
         repositories: vec![],
         targets: vec![],
@@ -91,7 +104,6 @@ pub(super) fn resolve(manager: &Manager, scope: &Scope) -> Result<Resolved> {
     if let Some(org) = &scope.organization {
         resolved.targets.push(Target::new("org", org)?);
     } else {
-        resolved.messages.push("Scope includes repositories and organizations registered to managed runners on this device. Choose an organization or repository to browse another scope.".into());
         for runner in &records {
             if !resolved.targets.contains(&runner.target) {
                 resolved.targets.push(runner.target.clone());
