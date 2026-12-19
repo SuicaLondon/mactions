@@ -380,3 +380,5 @@ fn cleanup_skips_a_cache_replaced_by_a_link_after_preview() {
     assert_eq!(result["results"][0]["status"], "skipped");
     assert!(other.join(name).exists());
 }
+mod local_runner;
+mod workspaces;

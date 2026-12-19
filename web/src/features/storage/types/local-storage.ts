@@ -3,6 +3,8 @@ import type { CleanupItem } from './cleanup';
 export interface RunnerUsage {
   id: number;
   name: string;
+  stopped?: boolean;
+  projects?: Workspace[];
   installation: number;
   workspaces: number;
   logs: number;
@@ -17,4 +19,11 @@ export interface LocalUsage {
   downloads_incomplete: boolean;
   runners: RunnerUsage[];
   incomplete: boolean;
+}
+
+interface Workspace {
+  directory: string;
+  bytes: number;
+  repository: string | null;
+  id: string | null;
 }

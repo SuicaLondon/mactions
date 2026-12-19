@@ -2,9 +2,11 @@ import { useState } from 'react';
 
 import { storageAccess } from '../models/access';
 import { formatBytes } from '../models/usage';
+import { workspaceItems } from '../models/workspaces';
 import type { CleanupItem } from '../types/cleanup';
 import type { LocalUsage } from '../types/local-storage';
 import { CleanupActions } from './CleanupActions';
+import { RunnerUsageTable } from './RunnerUsageTable';
 
 export function LocalCleanup({ usage }: { usage: LocalUsage }) {
   const [selected, setSelected] = useState(() => new Set<string>());
@@ -23,6 +25,10 @@ export function LocalCleanup({ usage }: { usage: LocalUsage }) {
 
   return (
     <div>
+      <section className="mb-4">
+        <h3 className="mb-2 text-sm font-semibold">Managed runners</h3>
+        <RunnerUsageTable runners={usage.runners} selected={selected} onSelect={select} />
+      </section>
       <header className="flex items-center justify-between gap-3 border-b border-line py-2">
         <h3 className="m-0 text-sm font-semibold">Shared downloads</h3>
         {usage.downloads_incomplete && <span className="text-danger">Incomplete</span>}
@@ -57,7 +63,9 @@ export function LocalCleanup({ usage }: { usage: LocalUsage }) {
         <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
       )}
       <CleanupActions
-        selected={archives.filter((item) => selected.has(item.id))}
+        selected={[...archives, ...usage.runners.flatMap(workspaceItems)].filter((item) =>
+          selected.has(item.id),
+        )}
         onComplete={() => setSelected(new Set())}
       />
     </div>

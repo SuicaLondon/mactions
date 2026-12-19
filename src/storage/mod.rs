@@ -1,7 +1,8 @@
 //! On-demand disk usage of this Mac's managed runners.
 mod downloads;
+mod workspaces;
 
-use crate::core::Manager;
+use crate::core::{Manager, Runner};
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -69,6 +70,15 @@ impl Scan {
     }
 }
 
+fn stopped(manager: &Manager, runner: &Runner) -> bool {
+    !runner.enabled
+        && runner.phase == "stopped"
+        && manager
+            .backend
+            .local_status(runner)
+            .is_ok_and(|state| state == "stopped")
+}
+
 pub(crate) fn local(manager: &Manager) -> Result<Value> {
     let stats = fs2::statvfs(&manager.root)?;
     let mut scan = Scan {
@@ -79,15 +89,27 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
     let mut incomplete = false;
     for runner in manager.records()? {
         let mut usage = Usage::default();
+        let projects = workspaces::inventory(&runner);
+        let enumerated = projects.is_ok();
+        let mut projects = projects.unwrap_or_default();
         let complete = scan.walk(&runner.path, 0, &mut |path, meta| {
             if let Ok(relative) = path.strip_prefix(&runner.path) {
                 usage.add(relative, meta.len());
+                workspaces::count(&mut projects, relative, meta.len());
             }
-        });
+        }) && enumerated;
         incomplete |= !complete;
         let mut row = serde_json::to_value(usage)?;
         row["id"] = json!(runner.id);
         row["name"] = json!(runner.name);
+        let stopped = stopped(manager, &runner);
+        row["stopped"] = json!(stopped);
+        if !stopped || !complete {
+            for project in projects.values_mut() {
+                project.id = None;
+            }
+        }
+        row["projects"] = json!(projects.into_values().collect::<Vec<_>>());
         row["incomplete"] = json!(!complete);
         runners.push(row);
     }
@@ -139,6 +161,7 @@ pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
             Err(error) => Err(anyhow::anyhow!(error.to_string())),
             Ok(_) => match item.kind.as_str() {
                 "download" => downloads::remove(&manager.root, &item.id),
+                "workspace" => workspaces::remove(manager, &item.id),
                 _ => Ok(false),
             },
         };
