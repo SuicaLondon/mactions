@@ -34,7 +34,9 @@ it('reads GitHub usage only when opened, sorts incoming rows and shows only know
   mount();
   await userEvent.click(await screen.findByRole('button', { name: 'Storage' }));
   expect(requested((path) => path.includes('/storage/github/'))).toBe(false);
-  await userEvent.click(screen.getByRole('button', { name: 'GitHub' }));
+  const github = screen.getByRole('button', { name: 'GitHub' });
+  await userEvent.click(github);
+  expect(github).toHaveFocus();
   const row = within(await screen.findByRole('row', { name: /org\/a/ }));
   expect(row.getByText('2 KB')).toBeVisible();
   expect(row.getByText('3 KB')).toBeVisible();
@@ -48,6 +50,13 @@ it('reads GitHub usage only when opened, sorts incoming rows and shows only know
   expect(screen.getAllByRole('row')[1]).toBe(large);
   expect(within(large).queryByRole('meter')).toBeNull();
   expect(screen.getByText(/Artifacts 4 KB/)).toBeVisible();
+  expect(screen.getByText('Caches 11 KB')).toBeVisible();
+  const summary = within(screen.getByRole('region', { name: 'Measured GitHub storage' }));
+  expect(
+    summary.getByRole('img', { name: 'Measured storage by type, 15 KB combined' }),
+  ).toBeVisible();
+  expect(summary.queryByRole('meter')).toBeNull();
+  expect(summary.getByText('15 KB measured')).toBeVisible();
 });
 
 it('shares the active scope, reports partial results and keeps them visible during refresh', async () => {
@@ -83,6 +92,8 @@ it('shares the active scope, reports partial results and keeps them visible duri
   expect(screen.getByText('Check Actions read permissions.')).toBeVisible();
   expect(screen.getByText(/refresh GitHub storage to retry/)).toBeVisible();
   expect(screen.getByText('Artifacts unavailable')).toBeVisible();
+  const summary = within(screen.getByRole('region', { name: 'Measured GitHub storage' }));
+  expect(summary.queryByRole('img')).toBeNull();
   refreshing = true;
   const button = screen.getByRole('button', { name: 'Refresh GitHub storage' });
   await waitFor(() => expect(button).toBeEnabled());
@@ -91,6 +102,9 @@ it('shares the active scope, reports partial results and keeps them visible duri
   await act(async () => refresh.release(response(usage)));
   expect(await screen.findByText('Artifacts 2 KB')).toBeVisible();
   expect(screen.queryByText(/Incomplete coverage/)).toBeNull();
+  expect(
+    summary.getByRole('img', { name: 'Measured storage by type, 5 KB combined' }),
+  ).toBeVisible();
 });
 
 it('limits concurrent scans and loads additional repositories only on request', async () => {

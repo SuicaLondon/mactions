@@ -93,6 +93,25 @@ it('previews only selected identities across repositories, warns about artifacts
   expect(requests).toEqual([]);
 });
 
+it('reflects only visible caches in the group checkbox while keeping hidden selections', async () => {
+  const { user } = await openGitHub(true);
+  const age = screen.getByRole('combobox', { name: 'Item age' });
+  const group = screen.getByRole('checkbox', { name: 'Select visible caches in org/a' });
+  await user.click(screen.getByRole('checkbox', { name: /Cache #3 / }));
+  expect(group).toHaveProperty('indeterminate', true);
+  await user.selectOptions(age, '7');
+  expect(screen.queryByRole('checkbox', { name: /Cache #3 / })).toBeNull();
+  expect(screen.getByText('1 selected')).toBeVisible();
+  expect(group).not.toBeChecked();
+  expect(group).toHaveProperty('indeterminate', false);
+  await user.click(group);
+  expect(group).toBeChecked();
+  await user.selectOptions(age, '0');
+  expect(screen.getByRole('checkbox', { name: /Cache #3 / })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /Cache #9007199254740993/ })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name })).not.toBeChecked();
+});
+
 it('excludes unconfirmed GitHub deletions when retrying explicit failures', async () => {
   const message = 'GitHub did not confirm deletion. Refresh and check the item.';
   const { user, requests } = await openGitHub(true, { status: 'unknown', message });
@@ -144,6 +163,7 @@ it('refreshes affected items and summaries and retries only failed identities ac
   expect(results.getByText('Skipped')).toBeVisible();
   expect(results.getByText('Check Actions write permissions.')).toBeVisible();
   expect(await first.findByText('No artifacts')).toBeVisible();
+  expect(first.queryByRole('checkbox', { name: 'Select visible artifacts in org/a' })).toBeNull();
   expect(await screen.findByText('Artifacts 1 KB')).toBeVisible();
   expect(screen.getByText('0 selected')).toBeVisible();
   await user.click(second.getByRole('checkbox', { name: /Cache #9007199254740993/ }));

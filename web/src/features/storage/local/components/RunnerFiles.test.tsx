@@ -60,7 +60,9 @@ it('excludes files exactly on each modification cutoff without changing selectio
   expect(screen.getByText('500 B')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Review cleanup' })).toBeDisabled();
   const first = screen.getByRole('checkbox', { name: /Mac mini.*_work\/_temp\/out/ });
+  const group = screen.getByRole('checkbox', { name: /Select visible files/ });
   await user.click(first);
+  expect(group).toHaveProperty('indeterminate', true);
   for (const [days, count] of [
     ['7', 3],
     ['30', 2],
@@ -70,10 +72,15 @@ it('excludes files exactly on each modification cutoff without changing selectio
     expect(screen.queryByText(/Partial list/)).toBeNull();
     expect(screen.getAllByRole('checkbox', { name: /Mac mini.*\// })).toHaveLength(count);
     expect(screen.queryByText(files[0].name)).toBeNull();
+    expect(group).not.toBeChecked();
+    expect(group).toHaveProperty('indeterminate', false);
     expect(screen.getByText('1 selected')).toBeVisible();
+    expect(screen.getByText('3 KB estimated')).toBeVisible();
   }
-  await user.click(screen.getByRole('checkbox', { name: /Select visible files/ }));
+  await user.click(group);
+  expect(group).toBeChecked();
   await user.selectOptions(age, '0');
+  expect(group).toHaveProperty('indeterminate', true);
   expect(screen.getByText('2 selected')).toBeVisible();
   expect(screen.getByRole('checkbox', { name: /Mac mini.*_work\/_temp\/input/ })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: /Mac mini.*_work\/_temp\/out/ })).toBeChecked();
@@ -99,6 +106,12 @@ it('reviews visible files across stopped runners and shared downloads while prot
     stopped: false,
     files: [{ ...files[3], id: 'active' }],
   };
+  const recent = {
+    ...runner,
+    id: 4,
+    name: 'Recent',
+    files: [{ ...files[0], id: 'recent' }],
+  };
   const archive = {
     kind: 'download',
     id: 'download',
@@ -110,7 +123,7 @@ it('reviews visible files across stopped runners and shared downloads while prot
     if (path === '/api/storage/local')
       return response({
         ...usage,
-        runners: [runner, second, active],
+        runners: [runner, second, active, recent],
         archives: [archive],
         downloads: 2000,
       });
@@ -127,11 +140,15 @@ it('reviews visible files across stopped runners and shared downloads while prot
   });
   mount();
   const user = userEvent.setup();
+  await user.click(await screen.findByText('Temporary files and diagnostic logs'));
+  expect(screen.getByRole('checkbox', { name: /Select visible files for Recent/ })).toBeVisible();
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Last modified' }), '30');
   expect(screen.getByText(/Partial list/)).toBeVisible();
   expect(screen.queryByRole('checkbox', { name: /Running/ })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Select visible files for Recent/ })).toBeNull();
   await user.click(screen.getByRole('checkbox', { name: /Select visible files for Mac mini/ }));
   await user.click(screen.getByRole('checkbox', { name: /Builder.*_work\/_temp\/input/ }));
+  await user.click(screen.getByText('Shared downloads'));
   await user.click(screen.getByRole('checkbox', { name: archive.name }));
   await user.click(screen.getByRole('button', { name: 'Workspaces on Builder' }));
   await user.click(screen.getByRole('checkbox', { name: /Builder.*tools\/app/ }));

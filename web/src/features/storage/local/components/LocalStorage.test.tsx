@@ -97,3 +97,30 @@ it('shows incomplete usage and keeps the last scan if a refresh fails', async ()
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Update failed' })).toBeNull());
   expect(screen.queryByText(/Incomplete scan/)).toBeNull();
 });
+
+it('ranks runners by total disk usage and keeps logical sizes separate from used capacity', async () => {
+  const small = { id: 1, name: 'Small', workspaces: 100, temporary: 0, logs: 0, installation: 50 };
+  const large = { ...small, id: 2, name: 'Large', temporary: 500 };
+  window.history.replaceState(null, '', '#/storage');
+  serve((path) => {
+    if (path === '/api/storage/local')
+      return response({
+        ...empty,
+        runners: [small, large],
+        volume: { total: 1000, used: 600, available: 400 },
+      });
+  });
+  mount();
+  const table = within(await screen.findByRole('table', { name: 'Disk usage by managed runner' }));
+  expect(table.getAllByRole('row')[1]).toHaveTextContent('Large');
+  expect(table.getByRole('columnheader', { name: 'Runner total' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+  expect(screen.getByText(/Logical file sizes exceed/)).toBeVisible();
+  expect(screen.getByText('mactions 800 B')).toBeVisible();
+  expect(screen.getByRole('meter', { name: 'mactions disk usage' })).toHaveAttribute(
+    'aria-valuenow',
+    '600',
+  );
+});

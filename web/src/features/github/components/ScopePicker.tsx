@@ -12,12 +12,14 @@ export function ScopePicker({
   scope,
   local,
   connected,
+  compact,
   onChange,
 }: {
   kind: 'org' | 'repo';
   scope: Scope;
   local: TargetOption[];
   connected: boolean;
+  compact?: boolean;
   onChange: (value: string) => void;
 }) {
   const { query, options, setOpen } = useScopeTargets(kind, scope, local, connected);
@@ -57,6 +59,7 @@ export function ScopePicker({
         htmlFor={`scope-${kind}`}
         className={cn('shrink-0 text-xs', {
           'text-muted': !loadFailed,
+          'max-sm:sr-only': compact && !value && !loadFailed,
           'text-danger': loadFailed,
         })}
       >

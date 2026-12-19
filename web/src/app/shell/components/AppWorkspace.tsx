@@ -7,6 +7,7 @@ import { AppPageBar } from '../../navigation/components/AppPageBar';
 import { useCurrentPage } from '../../navigation/hooks/use-current-page';
 import { useDocumentTitle } from '../../navigation/hooks/use-document-title';
 import { usePageRestoration } from '../../navigation/hooks/use-page-restoration';
+import { useNavigationStore } from '../../navigation/stores/navigation-store';
 import { AppPageContent } from '../../pages/components/AppPageContent';
 import { RunnerDetailsPanel } from '../../runners/components/RunnerDetailsPanel';
 import { useWelcomeDismissal } from '../../setup/hooks/use-welcome-dismissal';
@@ -18,6 +19,8 @@ import { AppStatus } from './notices/AppStatus';
 
 export function AppWorkspace() {
   const page = useCurrentPage();
+  const view = useNavigationStore((state) => state.preferences.view);
+  const storage = page.type === 'list' && view === 'storage';
   const content = usePageRestoration();
   const hasDetails = useRunnerInspectorStore((state) => Boolean(state.details));
   useDocumentTitle();
@@ -38,7 +41,7 @@ export function AppWorkspace() {
         <AppHeaderActions onShowShortcuts={showShortcuts} />
       </header>
       <AppPageBar />
-      <AppStatus />
+      <AppStatus storage={storage} />
       <div className="relative flex min-h-0 flex-1 overflow-hidden bg-surface">
         <div
           className={cn('@container/activity-main flex min-h-0 min-w-0 flex-1 flex-col', {
@@ -49,6 +52,8 @@ export function AppWorkspace() {
           <div
             ref={content}
             className={cn('flex min-h-0 flex-1 flex-col overflow-auto px-5 py-3.5', 'max-sm:p-3', {
+              'scroll-pb-24 bg-canvas pb-0 max-sm:pb-0': storage,
+              'scrollbar-gutter-stable lg:scrollbar-gutter-both': storage,
               'overflow-hidden': page.type === 'diagnostics',
               'overflow-hidden p-0': page.type === 'run',
             })}

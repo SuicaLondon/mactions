@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
+import { cn } from '../../../../shared/lib/cn';
+import { SvgIcon } from '../../../../shared/ui/icons/SvgIcon';
 import { CleanupActions } from '../../components/CleanupActions';
+import { StorageGroup } from '../../components/StorageGroup';
 import { formatBytes } from '../../models/format-bytes';
+import { storageDetailClasses, storageItemClasses } from '../../models/list-classes';
 import { storageAccess } from '../../session/access';
 import type { CleanupItem } from '../../types/cleanup';
 import { localSelection } from '../models/usage';
@@ -9,11 +13,31 @@ import type { LocalUsage } from '../types/local-storage';
 import { RunnerFiles } from './RunnerFiles';
 import { RunnerUsageTable } from './RunnerUsageTable';
 
-export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedAt: number }) {
+const disclosureClasses = cn(
+  'min-h-14 gap-2 px-5 py-3 text-sm font-medium before:size-4 hover:bg-inspector',
+  'focus-visible:outline-2 focus-visible:-outline-offset-2',
+  'focus-visible:outline-accent',
+  'max-md:px-3',
+);
+
+interface LocalCleanupProps {
+  usage: LocalUsage;
+  scannedAt: number;
+  header: ReactNode;
+}
+
+export function LocalCleanup({ usage, scannedAt, header }: LocalCleanupProps) {
   const [selected, setSelected] = useState(() => new Set<string>());
   const canClean = !!storageAccess();
-  const { archives } = usage;
-  const { items, otherBytes, allSelected } = localSelection(usage, selected);
+  const { archives, runners, manager } = usage;
+  const { items, otherBytes } = localSelection(usage, selected);
+  const fileBytes = runners.reduce((sum, runner) => sum + runner.temporary + runner.logs, 0);
+  const workspaces = runners.reduce((sum, runner) => sum + runner.workspaces, 0);
+  const [showFiles] = useState(!workspaces && fileBytes > 0);
+  const [showDownloads] = useState(!runners.length);
+  let selectArchives;
+  if (canClean) selectArchives = (checked: boolean) => select(archives, checked);
+
   function select(items: CleanupItem[], checked: boolean) {
     const next = new Set(selected);
     for (const { id } of items) {
@@ -24,51 +48,97 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
   }
 
   return (
-    <div>
-      <section className="mb-4">
-        <h3 className="mb-2 text-sm font-semibold">Managed runners</h3>
-        <RunnerUsageTable runners={usage.runners} selected={selected} onSelect={select} />
+    <>
+      <section>
+        {header}
+        <div className="overflow-clip rounded-xl border border-line bg-surface">
+          <RunnerUsageTable runners={runners} selected={selected} onSelect={select} />
+        </div>
       </section>
-      <RunnerFiles
-        runners={usage.runners}
-        scannedAt={scannedAt}
-        selected={selected}
-        onSelect={select}
-      />
-      <header className="flex items-center justify-between gap-3 border-b border-line py-2">
-        <h3 className="m-0 text-sm font-semibold">Shared downloads</h3>
-        {usage.downloads_incomplete && <span className="text-danger">Incomplete</span>}
-        <span className="tabular-nums">{formatBytes(usage.downloads)}</span>
-      </header>
-      {canClean && archives.length > 0 && (
-        <label className="flex items-center gap-2 p-2 font-medium">
-          <input
-            type="checkbox"
-            checked={allSelected}
-            onChange={(event) => select(archives, event.target.checked)}
-          />
-          Select all completed archives
-        </label>
-      )}
-      {archives.map((item) => (
-        <label key={item.id} className="flex items-center gap-2 border-b border-line p-2">
-          {canClean && (
-            <input
-              type="checkbox"
-              aria-label={item.name}
-              checked={selected.has(item.id)}
-              onChange={(event) => select([item], event.target.checked)}
-            />
+      <section>
+        <header className="mb-2.5 flex items-center justify-between gap-2">
+          <h2 className="m-0 text-base font-semibold max-sm:text-sm">Files and downloads</h2>
+          {manager > 0 && (
+            <span className="text-right text-muted tabular-nums">
+              Manager data {formatBytes(manager)}
+            </span>
           )}
-          <span className="grow wrap-anywhere">{item.name}</span>
-          <span className="shrink-0 tabular-nums">{formatBytes(item.bytes)}</span>
-        </label>
-      ))}
-      {!archives.length && <p className="text-muted">No completed runner archives</p>}
-      {otherBytes > 0 && (
-        <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
-      )}
+        </header>
+        <div className="divide-y divide-line overflow-clip rounded-xl border border-line bg-surface">
+          <details open={showFiles}>
+            <summary className={cn(disclosureClasses)}>
+              <SvgIcon className="size-5 text-storage-teal">
+                <path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4" />
+              </SvgIcon>
+              <span className="flex-1">Temporary files and diagnostic logs</span>
+              <span className="shrink-0 text-xs tabular-nums">{formatBytes(fileBytes)}</span>
+            </summary>
+            <RunnerFiles
+              runners={runners}
+              scannedAt={scannedAt}
+              selected={selected}
+              onSelect={select}
+            />
+          </details>
+          <details open={showDownloads}>
+            <summary className={cn(disclosureClasses)}>
+              <SvgIcon className="size-5 text-storage-violet">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+              </SvgIcon>
+              <span className="flex-1">Shared downloads</span>
+              {usage.downloads_incomplete && (
+                <span className="text-xs text-danger">Incomplete</span>
+              )}
+              <span className="shrink-0 text-xs tabular-nums">{formatBytes(usage.downloads)}</span>
+            </summary>
+            <div
+              role="group"
+              aria-label="Shared downloads"
+              tabIndex={0}
+              className={cn(storageDetailClasses, 'max-h-72 overflow-y-auto')}
+            >
+              <StorageGroup
+                title="Completed archives"
+                label="Select all completed archives"
+                count={archives.length}
+                checked={archives.filter((item) => selected.has(item.id)).length}
+                onSelect={selectArchives}
+              >
+                {archives.map((item) => (
+                  <label
+                    key={item.id}
+                    className={cn(storageItemClasses, {
+                      'cursor-pointer hover:bg-accent/5': canClean,
+                      'bg-accent/10': selected.has(item.id),
+                    })}
+                  >
+                    {canClean && (
+                      <input
+                        type="checkbox"
+                        className="size-3.5 min-h-0 shrink-0 scroll-my-24 accent-accent"
+                        aria-label={item.name}
+                        checked={selected.has(item.id)}
+                        onChange={(event) => select([item], event.target.checked)}
+                      />
+                    )}
+                    <span className="grow wrap-anywhere">{item.name}</span>
+                    <span className="shrink-0 tabular-nums">{formatBytes(item.bytes)}</span>
+                  </label>
+                ))}
+                {!archives.length && (
+                  <p className="my-2 text-muted">No completed runner archives</p>
+                )}
+              </StorageGroup>
+              {otherBytes > 0 && (
+                <p className="my-2 text-muted">
+                  {formatBytes(otherBytes)} in other or incomplete downloads.
+                </p>
+              )}
+            </div>
+          </details>
+        </div>
+      </section>
       <CleanupActions selected={items} onConfirm={(items) => select(items, false)} />
-    </div>
+    </>
   );
 }

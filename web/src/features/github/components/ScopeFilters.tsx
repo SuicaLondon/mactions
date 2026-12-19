@@ -7,11 +7,13 @@ export function ScopeFilters({
   scope,
   runners,
   connected,
+  compact,
   onChange,
 }: {
   scope: Scope;
   runners: Runner[];
   connected: boolean;
+  compact?: boolean;
   onChange: (scope: Scope) => void;
 }) {
   const organizations = mergeTargets(
@@ -42,6 +44,7 @@ export function ScopeFilters({
         scope={scope}
         local={organizations}
         connected={connected}
+        compact={compact}
         onChange={(organization) => {
           let repository = '';
           if (
@@ -59,6 +62,7 @@ export function ScopeFilters({
         scope={scope}
         local={repositories}
         connected={connected}
+        compact={compact}
         onChange={(repository) => onChange({ ...scope, repository })}
       />
     </section>
