@@ -212,6 +212,7 @@ fn failure_message(failure: &Failure) -> &'static str {
     }
     if matches!(failure.status, 403 | 404) {
         if failure.endpoint.contains("/actions/artifacts?")
+            || failure.endpoint.contains("/actions/caches?")
             || failure.endpoint.ends_with("/actions/cache/usage")
         {
             return "GitHub denied access or could not find this repository. Check Actions read permissions.";

@@ -42,6 +42,13 @@ pub(super) fn route(
                     .as_deref()
                     .context("Choose a repository")?,
             ),
+            "/api/storage/github/items" => github::storage::items(
+                manager,
+                scope()?
+                    .repository
+                    .as_deref()
+                    .context("Choose a repository")?,
+            ),
             "/api/runners" => manager.list(param("local") != Some("1"))?,
             "/api/github/connection" => github::connection(manager),
             "/api/github/auth" => auth.status(),

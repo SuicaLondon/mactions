@@ -151,3 +151,57 @@ fn marks_the_scan_cap_and_never_assumes_a_default_cache_limit() {
         .to_string()
         .contains("first 1000 artifacts"));
 }
+
+#[test]
+fn details_keep_exact_ids_and_use_creation_for_artifacts_and_last_access_for_caches() {
+    let (_root, manager) = github(|seen| {
+        assert_eq!(seen.method, "GET");
+        match seen.path.as_str() {
+            "/repos/org/a/actions/artifacts?per_page=100&page=1" => Reply::json(json!({
+                "total_count": 2,
+                "artifacts": [
+                    {"id":9007199254740993u64, "name":"build", "size_in_bytes":120, "expired":false,
+                        "created_at":"2026-01-01T00:00:00Z", "updated_at":"2026-04-01T00:00:00Z"},
+                    {"id":2, "name":"old", "expired":true}
+                ]
+            })),
+            "/repos/org/a/actions/caches?per_page=100&page=1" => Reply::json(json!({
+                "total_count": 1,
+                "actions_caches": [
+                    {"id":3,"key":"build","size_in_bytes":1024,"ref":"refs/heads/main",
+                        "created_at":"2026-01-01T00:00:00Z","last_accessed_at":"2026-02-01T00:00:00Z"}
+                ]
+            })),
+            _ => Reply::status(500, "Unexpected request"),
+        }
+    });
+    let data = get(&manager, "/api/storage/github/items?repository=org%2Fa");
+    assert_eq!(
+        data,
+        json!({
+            "artifacts": {"items": [{"id":"9007199254740993","name":"build","bytes":120,"date":"2026-01-01T00:00:00Z"}], "error":null},
+            "caches": {"items": [{"id":"3","name":"build","bytes":1024,"date":"2026-02-01T00:00:00Z","ref":"refs/heads/main"}], "error":null}
+        })
+    );
+}
+
+#[test]
+fn detail_reports_unavailable_cache_pages_and_retains_partial_same_name_artifacts() {
+    let (_root, manager) = github(|seen| match seen.path.as_str() {
+        "/repos/org/a/actions/artifacts?per_page=100&page=1" => Reply::json(json!({
+            "total_count":101,
+            "artifacts":(1..=100).map(|id| json!({"id":id, "name":"release", "size_in_bytes":id, "expired":false, "created_at":"2026-01-01T00:00:00Z"})).collect::<Vec<_>>(),
+        })),
+        "/repos/org/a/actions/artifacts?per_page=100&page=2" => Reply::status(429, "Slow down"),
+        "/repos/org/a/actions/caches?per_page=100&page=1" => Reply::status(403, "Forbidden"),
+        _ => Reply::status(500, "Unexpected request"),
+    });
+    let data = get(&manager, "/api/storage/github/items?repository=org%2Fa");
+    let artifacts = &data["artifacts"];
+    assert_eq!(artifacts["items"].as_array().unwrap().len(), 100);
+    assert_eq!(artifacts["items"][99]["id"], "100");
+    assert!(artifacts["error"].to_string().contains("rate limit"));
+    assert_eq!(data["caches"]["items"], json!([]));
+    let error = data["caches"]["error"].to_string();
+    assert!(error.contains("Actions read"), "{error}");
+}
