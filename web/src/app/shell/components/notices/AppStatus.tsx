@@ -13,7 +13,7 @@ import { useWelcome } from '../../../setup/hooks/use-welcome';
 import { OperationToast } from './OperationToast';
 import { RunnerQueryAlert } from './RunnerQueryAlert';
 
-export function AppStatus() {
+export function AppStatus({ storage }: { storage: boolean }) {
   const cleanup = useCleanupNotice();
   const [dismissed, setDismissed] = useState<number>();
   const loading = useRunnersLoading();
@@ -39,6 +39,7 @@ export function AppStatus() {
         className={cn(
           'pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2',
           'max-sm:inset-x-3 max-sm:bottom-3 max-sm:w-auto',
+          { 'bottom-20 max-sm:bottom-20': storage },
         )}
       >
         {!!error && <RunnerQueryAlert message={error} onRetry={refresh} />}

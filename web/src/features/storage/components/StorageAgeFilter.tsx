@@ -11,7 +11,7 @@ interface StorageAgeFilterProps {
 export function StorageAgeFilter({ label, days, onChange }: StorageAgeFilterProps) {
   return (
     <label className="flex items-center gap-2 text-muted">
-      {label}
+      <span className="max-sm:sr-only">{label}</span>
       <select
         className="max-md:min-h-10 pointer-coarse:min-h-10"
         aria-label={label}
@@ -21,7 +21,7 @@ export function StorageAgeFilter({ label, days, onChange }: StorageAgeFilterProp
           onChange(cutoffs.find((value) => value === next) ?? 0);
         }}
       >
-        <option value={0}>All</option>
+        <option value={0}>All ages</option>
         {cutoffs.map((value) => (
           <option key={value} value={value}>
             Older than {value} days

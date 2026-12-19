@@ -92,8 +92,37 @@ it('shows incomplete usage and keeps the last scan if a refresh fails', async ()
   await act(async () => scan.release(response({ error: 'Disk unavailable' }, 500)));
   expect(await screen.findByRole('button', { name: 'Update failed' })).toBeVisible();
   expect(screen.getByText('50 GB available')).toBeVisible();
+  expect(screen.getByText(/Last updated/)).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await act(async () => scan.release(response(empty)));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Update failed' })).toBeNull());
   expect(screen.queryByText(/Incomplete scan/)).toBeNull();
+});
+
+it('ranks runners by total disk usage and keeps logical sizes separate from used capacity', async () => {
+  const small = { id: 1, name: 'Small', workspaces: 100, temporary: 0, logs: 0, installation: 50 };
+  const large = { ...small, id: 2, name: 'Large', temporary: 500 };
+  window.history.replaceState(null, '', '#/storage');
+  serve((path) => {
+    if (path === '/api/storage/local')
+      return response({
+        ...empty,
+        runners: [small, large],
+        volume: { total: 1000, used: 600, available: 100 },
+      });
+  });
+  mount();
+  const table = within(await screen.findByRole('table', { name: 'Disk usage by managed runner' }));
+  expect(table.getAllByRole('row')[1]).toHaveTextContent('Large');
+  expect(table.getByRole('columnheader', { name: 'Runner total' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+  expect(screen.getByText(/Logical file sizes exceed/)).toBeVisible();
+  expect(screen.getByText('mactions 800 B')).toBeVisible();
+  const meter = screen.getByRole('meter', { name: 'mactions disk usage' });
+  expect(meter).toHaveAttribute('aria-valuenow', '600');
+  expect(meter).toHaveAttribute('aria-valuetext', '600 B of 1 KB (capped at used space)');
+  expect(screen.getByText('100 B available')).toBeVisible();
+  expect(screen.getByText(/Other and reserved/)).toBeVisible();
 });

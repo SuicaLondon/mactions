@@ -7,6 +7,7 @@ import { Skeleton } from '../../../../shared/ui/loading/components/Skeleton';
 import { SkeletonLine } from '../../../../shared/ui/loading/components/SkeletonLine';
 import { StorageAgeFilter } from '../../components/StorageAgeFilter';
 import type { StorageAge } from '../../models/age';
+import { storageDetailClasses, storageFilterClasses } from '../../models/list-classes';
 import { useRepositoryItems } from '../hooks/use-repository-items';
 import type { GitHubSelection } from '../models/selection';
 import { StorageItemList } from './StorageItemList';
@@ -26,61 +27,68 @@ export function RepositoryItems({
     return (
       <ErrorState title={'Could not load items in ' + repository} error={error} onRetry={retry} />
     );
+  // The summary has no item counts. Show progress under the row until the list can size itself.
   if (!data)
     return (
-      <Skeleton label={'Loading items in ' + repository}>
-        <SkeletonLine className="my-2 h-3 w-20" />
-        <SkeletonLine className="mb-2 h-9.5 w-full" />
-        <SkeletonLine className="my-2 h-3 w-20" />
-        <SkeletonLine className="mb-2 h-9.5 w-full" />
+      <Skeleton
+        label={'Loading items in ' + repository}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5"
+      >
+        <SkeletonLine className="size-full bg-accent" />
       </Skeleton>
     );
+  const count = data.artifacts.items.length + data.caches.items.length;
+  const incomplete = data.artifacts.error || data.caches.error;
   // A lost cleanup response requires a fresh list before selecting the item again.
   const disabled = fetchStatus !== 'idle' || !!error;
   return (
-    <section aria-label={'Items in ' + repository} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <StorageAgeFilter label="Item age" days={days} onChange={setDays} />
-        <div className="grid items-center justify-items-end">
-          <span
-            role="status"
-            className={cn('col-start-1 row-start-1 text-muted', {
-              invisible: !isFetching || !!error,
-            })}
-          >
-            Refreshing items…
-          </span>
+    <section aria-label={'Items in ' + repository} className={cn(storageDetailClasses)}>
+      <header className={cn(storageFilterClasses)}>
+        <div className="grid items-center">
           <UpdateFailedIndicator
             className="col-start-1 row-start-1"
             error={error}
             retrying={isFetching}
             onRetry={retry}
           />
+          {!error && (
+            <div className="col-start-1 row-start-1 text-muted tabular-nums">
+              {isFetching && <span role="status">Refreshing items…</span>}
+              {!isFetching && incomplete && (
+                <button type="button" onClick={retry}>
+                  Refresh items
+                </button>
+              )}
+              {!isFetching && !incomplete && (
+                <span>
+                  {count} item{count !== 1 && 's'} total
+                </span>
+              )}
+            </div>
+          )}
         </div>
+        <StorageAgeFilter label="Item age" days={days} onChange={setDays} />
+      </header>
+      <div role="group" aria-label="Artifacts and caches" className="divide-y divide-line">
+        <StorageItemList
+          repository={repository}
+          selection={selection}
+          kind="artifact"
+          disabled={disabled}
+          listing={data.artifacts}
+          days={days}
+          scannedAt={dataUpdatedAt}
+        />
+        <StorageItemList
+          repository={repository}
+          selection={selection}
+          kind="cache"
+          disabled={disabled}
+          listing={data.caches}
+          days={days}
+          scannedAt={dataUpdatedAt}
+        />
       </div>
-      <StorageItemList
-        repository={repository}
-        selection={selection}
-        kind="artifact"
-        disabled={disabled}
-        listing={data.artifacts}
-        days={days}
-        scannedAt={dataUpdatedAt}
-      />
-      <StorageItemList
-        repository={repository}
-        selection={selection}
-        kind="cache"
-        disabled={disabled}
-        listing={data.caches}
-        days={days}
-        scannedAt={dataUpdatedAt}
-      />
-      {!!(data.artifacts.error || data.caches.error) && (
-        <button className="self-start" type="button" onClick={retry} disabled={isFetching}>
-          Refresh items
-        </button>
-      )}
     </section>
   );
 }

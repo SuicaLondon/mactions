@@ -10,6 +10,8 @@
   --color-control-border: var(--control-border);
   --color-accent: var(--accent);
   --color-accent-fill: var(--accent-fill);
+  --color-storage-teal: var(--storage-teal);
+  --color-storage-violet: var(--storage-violet);
   --color-danger: var(--red);
   --color-danger-fill: var(--danger-fill);
   --color-warning: var(--warning);
@@ -24,6 +26,9 @@
 /* Named column templates for grids that need fixed or minimum track widths; use `grid-cols-<name>`.
    Inline tokens compile into the utility, so unused templates add nothing to the bundle. */
 @theme inline {
+  /* Storage keeps the view switch mounted while filters and scan status wrap below it. */
+  --grid-template-columns-storage: minmax(0, 1fr) auto;
+  --grid-template-rows-storage: auto auto 1fr;
   /* Runner list columns: runner, scope, status, labels, current work, actions. */
   --grid-template-columns-runners: minmax(--spacing(42.5), 0.8fr) minmax(--spacing(45), 0.9fr)
     --spacing(27.5) minmax(--spacing(32.5), 0.7fr) minmax(--spacing(60), 1.25fr) --spacing(14);
@@ -69,6 +74,8 @@
     --accent: #0068d9;
     --accent-fill: #0068d9;
     --selection: #086bd9;
+    --storage-teal: #00867e;
+    --storage-violet: #7656cc;
     --red: #c63532;
     --danger-fill: #c63532;
     --warning: #f59e0b;
@@ -91,6 +98,8 @@
       --accent-fill: #0066d6;
       --selection: #185ea7;
       /* Light enough for 4.5:1 on dark control faces; fills keep a deeper red for white labels. */
+      --storage-teal: #43c8bb;
+      --storage-violet: #b598ff;
       --red: #ff9a92;
       --danger-fill: #c63532;
     }

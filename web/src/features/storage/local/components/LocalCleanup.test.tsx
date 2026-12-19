@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
@@ -176,4 +176,43 @@ it('keeps per-item results and retry available after browser Back during cleanup
   const retry = within(screen.getByRole('dialog'));
   expect(retry.getByText(archives[1].name)).toBeVisible();
   expect(retry.queryByText(archives[0].name)).toBeNull();
+});
+
+it('blocks local reselection after an unknown deletion until a successful scan', async () => {
+  access.mockReturnValue('host-proof');
+  window.history.replaceState(null, '', '#/storage');
+  const refresh = gate();
+  let needsRefresh = false;
+  serve((path) => {
+    if (path === '/api/storage/local') {
+      if (needsRefresh) return refresh.next();
+      return response(inventory);
+    }
+    if (path === '/api/storage/cleanup') {
+      needsRefresh = true;
+      throw new TypeError('Connection lost');
+    }
+  });
+  mount();
+  const user = userEvent.setup();
+  const item = await screen.findByRole('checkbox', { name: archives[0].name });
+  const group = screen.getByRole('checkbox', { name: 'Select all completed archives' });
+  const review = screen.getByRole('button', { name: 'Review cleanup' });
+  await user.click(item);
+  await user.click(review);
+  await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+  expect(await screen.findByText('Unknown')).toBeVisible();
+  expect(item).toBeDisabled();
+  expect(group).toBeDisabled();
+  await act(async () => refresh.release(response({ error: 'Request interrupted.' }, 500)));
+  await screen.findByRole('button', { name: 'Update failed' });
+  expect(item).toBeDisabled();
+  expect(group).toBeDisabled();
+  expect(review).toBeDisabled();
+  needsRefresh = false;
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(item).toBeEnabled());
+  expect(item).not.toBeChecked();
+  expect(group).toBeEnabled();
+  expect(review).toBeDisabled();
 });
