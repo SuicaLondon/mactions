@@ -1,15 +1,10 @@
 use crate::core::Manager;
+use crate::local_files::{open_at, open_directory};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
-    ffi::CString,
-    fs::{self, File, OpenOptions},
+    fs,
     io::{Read, Seek, SeekFrom},
-    os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::fs::OpenOptionsExt,
-    },
-    path::Path,
 };
 
 const TAIL_BYTES: u64 = 64 * 1024;
@@ -28,27 +23,6 @@ fn allowed(name: &str) -> bool {
         && file
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-}
-
-fn open_directory(path: &Path) -> Result<File> {
-    Ok(OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(path)?)
-}
-fn open_at(parent: &File, name: &str, directory: bool) -> Result<File> {
-    let name = CString::new(name)?;
-    let flags = libc::O_RDONLY
-        | libc::O_NOFOLLOW
-        | libc::O_NONBLOCK
-        | libc::O_CLOEXEC
-        | if directory { libc::O_DIRECTORY } else { 0 };
-    let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
-    ensure!(
-        fd >= 0,
-        "Log file is unavailable or is not a regular local file"
-    );
-    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 pub fn read(manager: &Manager, id: u64, selection: Option<&str>) -> Result<Value> {

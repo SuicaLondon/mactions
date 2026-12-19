@@ -1,3 +1,5 @@
+import type { CleanupItem } from './cleanup';
+
 export interface RunnerUsage {
   id: number;
   name: string;
@@ -11,6 +13,7 @@ export interface RunnerUsage {
 export interface LocalUsage {
   volume: { total: number; available: number; used: number };
   downloads: number;
+  archives: CleanupItem[];
   downloads_incomplete: boolean;
   runners: RunnerUsage[];
   incomplete: boolean;

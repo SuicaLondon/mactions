@@ -18,6 +18,7 @@ const empty = {
   volume: { total: 200_000_000_000, used: 150_000_000_000, available: 50_000_000_000 },
   runners: [],
   downloads: 0,
+  archives: [],
   downloads_incomplete: false,
   incomplete: false,
 };
