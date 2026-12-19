@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { formatDateTime } from '../../../shared/lib/date';
 import { mount, response, serve, setupAppTests } from '../../../test/app-harness';
 
-vi.mock('../models/access', () => ({ storageAccess: () => 'host-proof' }));
+vi.mock('../models/access', () => ({
+  startStorageAccess: vi.fn(),
+  storageAccess: () => 'host-proof',
+}));
 setupAppTests();
 afterEach(() => {
   vi.useRealTimers();

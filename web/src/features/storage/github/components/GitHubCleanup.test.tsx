@@ -3,12 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 
 import { mount, response, serve, setupAppTests } from '../../../../test/app-harness';
-import { startStorageAccess } from '../../models/access';
 
 setupAppTests();
 afterEach(() => {
   sessionStorage.clear();
-  startStorageAccess();
 });
 
 const access = 'k'.repeat(43);
@@ -20,10 +18,7 @@ const other = { repository: 'org/b', kind: 'cache', id };
 const name = 'org/a · Artifact #' + id + ' · release';
 
 async function openGitHub(host: boolean) {
-  if (host) {
-    history.replaceState(null, '', '#storage-access=' + access);
-    startStorageAccess();
-  }
+  if (host) sessionStorage.setItem('mactions.storage.session', access);
   history.replaceState(null, '', '#/storage');
   const requests: unknown[] = [];
   serve((path, options) => {

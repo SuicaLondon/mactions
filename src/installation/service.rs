@@ -574,7 +574,9 @@ pub fn open(root: &Path) -> Result<Value> {
         response = start(root)?;
     }
     ensure!(response["running"] == true, "The manager is installed for the next login. Log in to this Mac before opening its dashboard");
-    checked(Command::new("/usr/bin/open").arg(crate::web::storage_access::launch_url(root)))?;
+    // Launcher diagnostics can echo the single-use URL.
+    checked(Command::new("/usr/bin/open").arg(crate::web::launch_url(root)))
+        .map_err(|_| anyhow::anyhow!("Could not open the dashboard. Run mactions open again."))?;
     Ok(response)
 }
 

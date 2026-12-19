@@ -1,7 +1,8 @@
 //! Embedded frontend serving and the local HTTP API.
 mod manager;
 mod routes;
-pub(crate) mod storage_access;
+mod storage_access;
+pub(crate) use storage_access::launch_url;
 
 use crate::{core::Manager, github::Auth};
 use anyhow::Result;
@@ -28,8 +29,7 @@ pub fn serve(manager: Arc<Manager>, address: &str) -> Result<()> {
     let server = Arc::new(
         Server::http(address).map_err(|e| anyhow::anyhow!("Could not listen on {address}: {e}"))?,
     );
-    // The dashboard remains readable even when a full disk prevents key rotation.
-    let storage_key = storage_access::issue(&manager.root).ok();
+    let storage_key = storage_access::for_listener(&manager.root, server.server_addr().to_ip());
     SHUTDOWN.store(false, Ordering::SeqCst);
     // The signal handler only sets a lock-free flag. Workers finish their current operation.
     unsafe {

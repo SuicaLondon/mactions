@@ -55,7 +55,7 @@ Automatic startup begins when the owning account logs in. Enabled runners retain
 
 The dashboard uses `http://localhost:8787` and defaults to local access through `127.0.0.1:8787`. In **Settings → Network access**, enable **Allow access from other devices** to listen on `0.0.0.0:8787`. Saving a changed setting restarts the managed dashboard without stopping runners or their jobs. Turning off LAN access from another device closes that connection; reopen the dashboard on the Mac. A manually started dashboard needs a manual restart after saving.
 
-There is no mactions login. Every device that can reach the dashboard can manage runners using the host account's GitHub permissions. Storage cleanup requires a local launch on the Mac.
+There is no mactions login. Every device that can reach the dashboard can manage runners using the host account's GitHub permissions. Anyone with dashboard access can also see Storage details, including filenames, workspace and repository names, artifact names, and cache keys. Limit access to trusted devices. Storage cleanup requires a local launch on the Mac.
 
 ## Update and uninstall
 

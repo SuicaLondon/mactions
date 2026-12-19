@@ -43,7 +43,7 @@ Start work when the operator opens the relevant view. Local shows scan progress 
 1. Start with nothing selected. Allow selection across stopped runners in Local and across repositories in GitHub.
 2. Offer **All** or items older than **7**, **30**, or **90 days**. Use the last modification time for local temporary files and diagnostic logs, creation time for artifacts, and last access time for caches. Select workspaces and download archives explicitly. Changing the age filter keeps your selections, including items hidden by the filter.
 3. Preview the affected runners or repositories, selected items, item count, and estimated space to reclaim. Warn that [deleted artifacts cannot be restored](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts). Require explicit confirmation.
-4. Recheck access and eligibility before deletion. Report successes, skips, and failures per item. Let the operator retry failed items independently.
+4. Recheck access and eligibility before deletion. Report successes, skips, failures, and unknown outcomes per item. Retry only explicit failures. If a response is lost between the browser, manager, or GitHub, refresh the inventory and verify the remaining items before selecting them again.
 
 ## Access
 
@@ -51,7 +51,9 @@ Operators using the dashboard on the host Mac can clean local files. Deleting Gi
 
 Run `mactions open` on the host to enable cleanup in the tab it opens. Opening an ordinary dashboard URL gives read-only Storage access. If the service restarts, open a new tab with `mactions open` to renew access.
 
-The server rotates an owner-only key in the Data Directory when it starts. If the key cannot be written, both Storage views remain read-only until the service can restart successfully. The local launcher passes it in a URL fragment that the dashboard removes before navigation. The tab keeps the key in session storage when available. Treat the launch URL and key as private. The server checks the key, loopback connection, origin, forwarding headers, and confirmation on each deletion. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can proxy requests through localhost, so the connection address alone is insufficient. This restriction applies only to Storage. The [runner management controls](user-guide.md#manager-service-and-network-access) retain their existing access rules.
+The local launcher creates an owner-only, single-use ticket in the Data Directory. Only the most recent pending ticket is valid, for up to 60 seconds. The dashboard removes it from the URL before navigation and exchanges it for a session key. The tab keeps the key in session storage when available. A failed launch or exchange leaves Storage read-only. Only the service listening on port 8787 at 127.0.0.1 or 0.0.0.0 can grant access. Starting another server on a different port leaves existing sessions and pending tickets alone.
+
+Treat the launch URL and key as private. The server checks the key, loopback connection, origin, forwarding headers, and confirmation on each deletion. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can proxy requests through localhost, so the connection address alone is insufficient. This restriction applies only to Storage. The [runner management controls](user-guide.md#manager-service-and-network-access) retain their existing access rules.
 
 ## Beyond v1
 

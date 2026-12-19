@@ -187,6 +187,11 @@ pub(super) fn route(
     ensure!(bytes.len() <= 16384, "Request body is too large");
     let payload: Value = serde_json::from_slice(&bytes)?;
     if path.starts_with("/api/storage/") {
+        if path == "/api/storage/session" {
+            let session =
+                super::storage_access::exchange(request, &manager.root, storage_key, &payload)?;
+            return Ok((200, "application/json; charset=utf-8", session.to_string()));
+        }
         super::storage_access::require_local(request, storage_key, &payload)?;
         let result = match path {
             "/api/storage/cleanup" => crate::storage::cleanup(manager, &payload["items"])?,

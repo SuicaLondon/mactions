@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { mount, response, serve, setupAppTests } from '../../../test/app-harness';
 
 const access = vi.hoisted(() => vi.fn<() => string | undefined>());
-vi.mock('../models/access', () => ({ storageAccess: access }));
+vi.mock('../models/access', () => ({ startStorageAccess: vi.fn(), storageAccess: access }));
 setupAppTests();
 
 function runner(id: number, stopped = true) {

@@ -60,7 +60,9 @@ export async function request<T>(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Mactions': '1' },
       body: JSON.stringify(payload),
-      // Mutations are intentionally not aborted when a dialog or page observer closes.
+      // Only callers with an explicit deadline pass a signal for POST requests.
+      signal,
+      redirect: 'error',
     };
   }
   const response = await send(path, options);

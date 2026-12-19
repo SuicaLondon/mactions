@@ -58,7 +58,9 @@ fn the_http_server_allows_only_confirmed_cleanup_from_the_launched_dashboard() {
         .build()
         .new_agent();
     let key = issue(root).unwrap();
-    assert!(launch_url(root).ends_with(&key));
+    let url = launch_url(root);
+    assert!(!url.contains(&key));
+    let (_, ticket) = url.split_once("#storage-launch=").unwrap();
     let downloads = root.join("downloads");
     fs::create_dir(&downloads).unwrap();
     let archive = downloads.join("actions-runner-osx-arm64-2.328.0.tar.gz");
@@ -67,14 +69,7 @@ fn the_http_server_allows_only_confirmed_cleanup_from_the_launched_dashboard() {
         scope.spawn(|| {
             let auth = Auth::default();
             // First serve without a key, even though a launch file is still on disk.
-            for storage_key in [
-                None,
-                None,
-                Some(key.as_str()),
-                Some(&key),
-                Some(&key),
-                Some(&key),
-            ] {
+            for storage_key in [None, None].into_iter().chain([Some(key.as_str()); 8]) {
                 let request = server
                     .recv_timeout(Duration::from_secs(6))
                     .unwrap()
@@ -110,11 +105,67 @@ fn the_http_server_allows_only_confirmed_cleanup_from_the_launched_dashboard() {
                 .status()
         };
         assert!(cleanup(&key, true, false).is_client_error());
+        let redeem = |proxy: bool| {
+            let mut request = client
+                .post(format!("{origin}/api/storage/session"))
+                .header("Content-Type", "application/json")
+                .header("Origin", &origin)
+                .header("X-Mactions", "1");
+            if proxy {
+                request = request.header("X-Forwarded-For", "100.64.1.2");
+            }
+            request.send(json!({"ticket":ticket}).to_string()).unwrap()
+        };
+        assert!(cleanup(ticket, true, false).is_client_error());
+        assert!(redeem(true).status().is_client_error());
+        let mut response = redeem(false);
+        assert!(response.status().is_success());
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let session: Value =
+            serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap();
+        assert_eq!(session, json!({"access":key}));
+        assert!(redeem(false).status().is_client_error());
         assert!(cleanup("", true, false).is_client_error());
         assert!(cleanup(&key, false, false).is_client_error());
         assert!(cleanup(&key, true, true).is_client_error());
         assert!(archive.exists());
         assert!(cleanup(&key, true, false).is_success());
         assert!(!archive.exists());
+    });
+}
+
+#[test]
+fn only_the_managed_listener_rotates_access_and_expires_pending_launches() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let listener = |addr: &str| for_listener(root, Some(addr.parse().unwrap()));
+    let key = listener("127.0.0.1:8787").unwrap();
+    let ticket = write_ticket(root).unwrap();
+    for addr in ["127.0.0.1:9000", "192.168.1.5:8787", "[::1]:8787"] {
+        assert!(listener(addr).is_none());
+    }
+    consume_ticket(root, &ticket).unwrap();
+    let ticket = write_ticket(root).unwrap();
+    assert_ne!(listener("0.0.0.0:8787").unwrap(), key);
+    assert!(consume_ticket(root, &ticket).is_err());
+}
+
+#[test]
+fn superseded_expired_and_concurrent_launches_cannot_reuse_a_ticket() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let old = write_ticket(root).unwrap();
+    let expired = write_ticket(root).unwrap();
+    assert!(consume_ticket(root, &old).is_err());
+    File::open(root.join(TICKET))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    assert!(consume_ticket(root, &expired).is_err());
+    let ticket = write_ticket(root).unwrap();
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| consume_ticket(root, &ticket).is_ok());
+        let second = consume_ticket(root, &ticket).is_ok();
+        assert_ne!(first.join().unwrap(), second);
     });
 }
