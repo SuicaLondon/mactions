@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { request } from '../../../shared/api/client';
+import { request } from '../../../../shared/api/client';
 import type { LocalUsage } from '../types/local-storage';
 
 export function useLocalStorage() {

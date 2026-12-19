@@ -39,8 +39,15 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
-/** The manager returned an explicit HTTP rejection rather than a lost response. */
-export class HttpError extends Error {}
+/** A server error can still leave a write's outcome uncertain. */
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function errorMessage(data: unknown, status: number) {
   if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
@@ -67,7 +74,7 @@ export async function request<T>(
   }
   const response = await send(path, options);
   const data = await readBody(response);
-  if (!response.ok) throw new HttpError(errorMessage(data, response.status));
+  if (!response.ok) throw new HttpError(errorMessage(data, response.status), response.status);
   if (data === undefined && response.status !== 204) {
     throw new Error(
       `The server returned an unreadable response (HTTP ${response.status}). Check that the manager is running, then retry.`,

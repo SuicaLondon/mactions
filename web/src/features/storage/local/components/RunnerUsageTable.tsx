@@ -1,10 +1,11 @@
 import { Fragment, useState } from 'react';
 
-import { cn } from '../../../shared/lib/cn';
-import { ChevronIcon } from '../../../shared/ui/icons/ChevronIcon';
-import { storageAccess } from '../models/access';
-import { formatBytes, runnerBytes } from '../models/usage';
-import type { CleanupItem } from '../types/cleanup';
+import { cn } from '../../../../shared/lib/cn';
+import { ChevronIcon } from '../../../../shared/ui/icons/ChevronIcon';
+import { formatBytes } from '../../models/format-bytes';
+import { storageAccess } from '../../session/access';
+import type { CleanupItem } from '../../types/cleanup';
+import { runnerBytes } from '../models/usage';
 import type { RunnerUsage } from '../types/local-storage';
 import { WorkspaceList } from './WorkspaceList';
 

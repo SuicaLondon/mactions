@@ -1,4 +1,5 @@
-import { formatBytes, runnerBytes } from '../models/usage';
+import { formatBytes } from '../../models/format-bytes';
+import { runnerBytes } from '../models/usage';
 import type { LocalUsage } from '../types/local-storage';
 
 export function VolumeUsage({ usage }: { usage: LocalUsage }) {

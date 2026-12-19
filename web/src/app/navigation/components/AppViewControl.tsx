@@ -1,8 +1,9 @@
 import { useRunnersLoading } from '../../../features/runners/data/hooks/use-runners-loading';
 import { cn } from '../../../shared/lib/cn';
+import { SegmentedControl } from '../../../shared/ui/controls/buttons/SegmentedControl';
 import { SkeletonLine } from '../../../shared/ui/loading/components/SkeletonLine';
+import { views } from '../models/activity-views';
 import { useNavigationStore } from '../stores/navigation-store';
-import { ActivityViewSwitch } from './ActivityViewSwitch';
 
 /** The view switch, held by a skeleton until the runner list first loads. */
 export function AppViewControl() {
@@ -23,5 +24,13 @@ export function AppViewControl() {
       </div>
     );
   }
-  return <ActivityViewSwitch value={view} onChange={changeView} />;
+  return (
+    <SegmentedControl
+      label="Activity view"
+      options={views}
+      value={view}
+      onChange={changeView}
+      compact
+    />
+  );
 }

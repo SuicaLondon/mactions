@@ -10,7 +10,7 @@ import {
   response,
   serve,
   setupAppTests,
-} from '../../../test/app-harness';
+} from '../../../../test/app-harness';
 
 setupAppTests();
 

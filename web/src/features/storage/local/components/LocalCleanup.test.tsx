@@ -1,11 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
-import { mount, response, serve, setupAppTests } from '../../../test/app-harness';
+import { gate, mount, response, serve, setupAppTests } from '../../../../test/app-harness';
 
 const access = vi.hoisted(() => vi.fn<() => string | undefined>());
-vi.mock('../models/access', () => ({ startStorageAccess: vi.fn(), storageAccess: access }));
+vi.mock('../../session/access', () => ({ startStorageAccess: vi.fn(), storageAccess: access }));
 setupAppTests();
 
 const archives = [
@@ -115,18 +115,65 @@ it('previews only selected archives, cancels safely and retries only failures af
   expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull();
 });
 
-it('keeps unverifiable results out of retry even if the response was lost', async () => {
+it.each(['lost connection', 'gateway timeout'])(
+  'keeps unverifiable results out of retry after a %s',
+  async (failure) => {
+    access.mockReturnValue('host-proof');
+    window.history.replaceState(null, '', '#/storage');
+    serve((path) => {
+      if (path === '/api/storage/local') return response(inventory);
+      if (path === '/api/storage/cleanup') {
+        if (failure === 'gateway timeout') return response({ error: 'Gateway timeout' }, 504);
+        throw new TypeError('Lost connection');
+      }
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('checkbox', { name: archives[0].name }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review cleanup' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+    expect(await screen.findByText('Unknown')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull();
+    expect(screen.getByRole('alert', { name: 'Storage cleanup needs attention' })).toBeVisible();
+  },
+);
+
+it('keeps per-item results and retry available after browser Back during cleanup', async () => {
   access.mockReturnValue('host-proof');
-  window.history.replaceState(null, '', '#/storage');
+  window.history.replaceState(null, '', '#/runners');
+  const pending = gate();
   serve((path) => {
     if (path === '/api/storage/local') return response(inventory);
-    if (path === '/api/storage/cleanup') throw new TypeError('Lost connection');
+    if (path === '/api/storage/cleanup') return pending.next();
   });
   mount();
-  await userEvent.click(await screen.findByRole('checkbox', { name: archives[0].name }));
-  await userEvent.click(screen.getByRole('button', { name: 'Review cleanup' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
-  expect(await screen.findByText('Unknown')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull();
-  expect(screen.getByRole('alert', { name: 'Storage cleanup needs attention' })).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Storage' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Select all completed archives' }));
+  await user.click(screen.getByRole('button', { name: 'Review cleanup' }));
+  await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+  expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+  act(() => window.history.back());
+  await screen.findByRole('button', { name: 'Details for build-mac-1' });
+  act(() => window.history.forward());
+  expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeDisabled();
+  act(() => window.history.back());
+  await screen.findByRole('button', { name: 'Details for build-mac-1' });
+  await act(async () =>
+    pending.release(
+      response({
+        results: [
+          { id: 'first', status: 'deleted', message: '' },
+          { id: 'second', status: 'failed', message: 'Download in progress.' },
+        ],
+      }),
+    ),
+  );
+  act(() => window.history.forward());
+  const results = within(await screen.findByRole('region', { name: 'Cleanup results' }));
+  expect(results.getByText('Deleted')).toBeVisible();
+  expect(results.getByText('Download in progress.')).toBeVisible();
+  await user.click(results.getByRole('button', { name: 'Retry failed' }));
+  const retry = within(screen.getByRole('dialog'));
+  expect(retry.getByText(archives[1].name)).toBeVisible();
+  expect(retry.queryByText(archives[0].name)).toBeNull();
 });

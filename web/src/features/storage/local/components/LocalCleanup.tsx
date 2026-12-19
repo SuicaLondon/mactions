@@ -1,10 +1,11 @@
 import { useState } from 'react';
 
-import { storageAccess } from '../models/access';
-import { formatBytes, localSelection } from '../models/usage';
-import type { CleanupItem } from '../types/cleanup';
+import { CleanupActions } from '../../components/CleanupActions';
+import { formatBytes } from '../../models/format-bytes';
+import { storageAccess } from '../../session/access';
+import type { CleanupItem } from '../../types/cleanup';
+import { localSelection } from '../models/usage';
 import type { LocalUsage } from '../types/local-storage';
-import { CleanupActions } from './CleanupActions';
 import { RunnerFiles } from './RunnerFiles';
 import { RunnerUsageTable } from './RunnerUsageTable';
 
@@ -67,7 +68,7 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
       {otherBytes > 0 && (
         <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
       )}
-      <CleanupActions selected={items} onComplete={() => setSelected(new Set())} />
+      <CleanupActions selected={items} onConfirm={(items) => select(items, false)} />
     </div>
   );
 }

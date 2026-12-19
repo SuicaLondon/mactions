@@ -1,9 +1,15 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type MutationState,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { HttpError, request } from '../../../shared/api/client';
-import { storageAccess } from '../models/access';
+import type { Scope } from '../../actions/data/types/activity-types';
 import { cleanupKey } from '../models/cleanup-key';
-import type { CleanupItem, CleanupResult } from '../types/cleanup';
+import { storageAccess } from '../session/access';
+import type { CleanupOutcome, CleanupRequest, CleanupResult } from '../types/cleanup';
 
 export const cleanupMutationKey = ['storage', 'cleanup'];
 
@@ -12,7 +18,7 @@ const unknown = {
   message: 'Refresh to check what was deleted before selecting anything again.',
 } as const;
 
-async function cleanup(selected: CleanupItem[]) {
+async function cleanup({ items: selected, previous = [] }: CleanupRequest) {
   // GitHub targets can also contain up to 201 characters of repository name.
   // Keep both request formats below the manager's 16 KiB limit.
   let batchSize = 100;
@@ -37,21 +43,34 @@ async function cleanup(selected: CleanupItem[]) {
     } catch (error) {
       // A dropped response may hide successful deletes. Retry only explicit failures.
       for (const item of items) {
-        if (error instanceof HttpError)
+        if (error instanceof HttpError && error.status < 500)
           results.push({ ...item, status: 'failed', message: error.message });
         else results.push({ ...item, ...unknown });
       }
     }
   }
-  return results;
+  const updated = selected.map((item, index) => ({ ...item, ...results[index] }));
+  return [...previous, ...updated];
 }
 
-export function useCleanup() {
+export function useCleanup(scope?: Scope) {
   const client = useQueryClient();
-  return useMutation({
-    mutationKey: cleanupMutationKey,
+  const mutationKey = [...cleanupMutationKey, scope ?? 'local'];
+  const states = useMutationState<MutationState<CleanupOutcome[], Error, CleanupRequest>>({
+    filters: { mutationKey, exact: true },
+  });
+  const { mutate } = useMutation({
+    mutationKey,
     mutationFn: cleanup,
-    onSettled: (_, __, selected) => {
+    // Retain only the latest cleanup for this view and scope across navigation.
+    gcTime: Infinity,
+    onMutate: () => {
+      const cache = client.getMutationCache();
+      for (const previous of cache.findAll({ mutationKey, exact: true, status: 'success' })) {
+        cache.remove(previous);
+      }
+    },
+    onSettled: (_, __, { items: selected }) => {
       const repositories = new Set(selected.map((item) => item.repository));
       for (const repository of repositories) {
         if (!repository) {
@@ -64,4 +83,5 @@ export function useCleanup() {
       }
     },
   });
+  return { mutate, latest: states.at(-1) };
 }

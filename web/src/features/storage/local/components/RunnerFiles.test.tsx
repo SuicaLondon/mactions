@@ -2,10 +2,10 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { formatDateTime } from '../../../shared/lib/date';
-import { mount, response, serve, setupAppTests } from '../../../test/app-harness';
+import { formatDateTime } from '../../../../shared/lib/date';
+import { mount, response, serve, setupAppTests } from '../../../../test/app-harness';
 
-vi.mock('../models/access', () => ({
+vi.mock('../../session/access', () => ({
   startStorageAccess: vi.fn(),
   storageAccess: () => 'host-proof',
 }));

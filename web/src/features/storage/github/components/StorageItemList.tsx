@@ -1,12 +1,18 @@
 import { formatDateTime, parseTimestamp } from '../../../../shared/lib/date';
 import { matchesAge, type StorageAge } from '../../models/age';
 import { cleanupKey } from '../../models/cleanup-key';
-import { formatBytes } from '../../models/usage';
-import { cleanupItem, type GitHubSelection } from '../models/selection';
+import { formatBytes } from '../../models/format-bytes';
+import {
+  cleanupItem,
+  type GitHubSelection,
+  type ResourceKind,
+  resourceLabels,
+} from '../models/selection';
 import type { StorageListing } from '../types/items';
 
 interface StorageItemListProps {
-  title: 'Artifacts' | 'Caches';
+  kind: ResourceKind;
+  disabled: boolean;
   listing: StorageListing;
   repository: string;
   selection?: GitHubSelection;
@@ -15,20 +21,20 @@ interface StorageItemListProps {
 }
 
 export function StorageItemList({
-  title,
+  kind,
+  disabled,
   listing,
   days,
   scannedAt,
   repository,
   selection,
 }: StorageItemListProps) {
-  let dateLabel = 'Created';
-  if (title === 'Caches') dateLabel = 'Last accessed';
+  const { title, dateLabel } = resourceLabels[kind];
   const { error } = listing;
   const items = listing.items
     .map((item) => ({ ...item, timestamp: parseTimestamp(item.date) }))
     .filter(({ timestamp }) => matchesAge(timestamp?.getTime(), days, scannedAt));
-  const visible = items.map((item) => cleanupItem(repository, title, item));
+  const visible = items.map((item) => cleanupItem(repository, kind, item));
   return (
     <div>
       <header className="flex flex-wrap items-center justify-between gap-2">
@@ -37,6 +43,7 @@ export function StorageItemList({
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
+              disabled={disabled}
               aria-label={`Select visible ${title.toLowerCase()} in ${repository}`}
               checked={visible.every((item) => selection.selected.has(cleanupKey(item)))}
               onChange={(event) => selection.select(visible, event.target.checked)}
@@ -64,6 +71,7 @@ export function StorageItemList({
                 {selection && (
                   <input
                     type="checkbox"
+                    disabled={disabled && !selection.selected.has(cleanupKey(item))}
                     aria-label={item.name}
                     checked={selection.selected.has(cleanupKey(item))}
                     onChange={(event) => selection.select([item], event.target.checked)}

@@ -1,6 +1,6 @@
-import { formatBytes } from '../models/usage';
+import { formatBytes } from '../../models/format-bytes';
+import type { CleanupItem } from '../../types/cleanup';
 import { workspaceItems } from '../models/workspaces';
-import type { CleanupItem } from '../types/cleanup';
 import type { RunnerUsage } from '../types/local-storage';
 
 interface WorkspaceListProps {

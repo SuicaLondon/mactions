@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cn } from '../../../../shared/lib/cn';
 import { ErrorState } from '../../../../shared/ui/feedback/components/ErrorState';
 import { ChevronIcon } from '../../../../shared/ui/icons/ChevronIcon';
-import { formatBytes } from '../../models/usage';
+import { formatBytes } from '../../models/format-bytes';
 import type { GitHubSelection } from '../models/selection';
 import { combinedBytes } from '../models/usage';
 import type { RepositoryUsage } from '../types/usage';

@@ -1,4 +1,4 @@
-import type { CleanupItem } from '../types/cleanup';
+import type { CleanupItem } from '../../types/cleanup';
 import type { RunnerUsage } from '../types/local-storage';
 
 export function workspaceItems(runner: RunnerUsage): CleanupItem[] {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { cn } from '../../../../shared/lib/cn';
 import { RefreshButton } from '../../../../shared/ui/controls/buttons/RefreshButton';
 import { ErrorState } from '../../../../shared/ui/feedback/components/ErrorState';
 import { UpdateFailedIndicator } from '../../../../shared/ui/feedback/components/UpdateFailedIndicator';
@@ -7,8 +8,8 @@ import { Skeleton } from '../../../../shared/ui/loading/components/Skeleton';
 import { SkeletonLine } from '../../../../shared/ui/loading/components/SkeletonLine';
 import type { Scope } from '../../../actions/data/types/activity-types';
 import { CleanupActions } from '../../components/CleanupActions';
-import { storageAccess } from '../../models/access';
 import { cleanupKey } from '../../models/cleanup-key';
+import { storageAccess } from '../../session/access';
 import type { CleanupItem } from '../../types/cleanup';
 import { useGitHubStorage } from '../hooks/use-github-storage';
 import type { GitHubSelection } from '../models/selection';
@@ -33,7 +34,7 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
   if (!data && error)
     return <ErrorState title="Could not list repositories" error={error} onRetry={refresh} />;
   const loading = repositories.isFetching || summaries.some((summary) => summary.isFetching);
-  const { rows, artifacts, caches, limitErrors, total, incomplete, refreshError } =
+  const { rows, artifacts, caches, limitErrors, total, incomplete, scanFailed, refreshError } =
     repositoryTotals(names, summaries, data, error);
   return (
     <section aria-label="GitHub storage" className="flex flex-col gap-4 text-xs">
@@ -52,6 +53,11 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
           Incomplete coverage. {message}
         </p>
       ))}
+      {(scanFailed || limitErrors.size > 0) && (
+        <p className="m-0 text-muted">
+          Check Actions read access, then refresh GitHub storage to retry failed requests.
+        </p>
+      )}
       {loading && !rows.length && (
         <Skeleton label="Loading GitHub storage">
           <span className="text-muted">Reading repository usage…</span>
@@ -69,8 +75,8 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
             <strong className="font-semibold">Caches {caches}</strong>
             <span role="status" className="text-muted">
               Repositories checked {rows.length} of {total}
-              {loading && ' · Loading…'}
               {!!incomplete && ' · Incomplete coverage'}
+              <span className={cn({ invisible: !loading })}> · Loading…</span>
             </span>
           </div>
           <p className="m-0 text-muted">
@@ -123,7 +129,8 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
       )}
       <CleanupActions
         selected={Array.from(selected.values())}
-        onComplete={() => setSelected(new Map())}
+        scope={scope}
+        onConfirm={(items) => select(items, false)}
       />
     </section>
   );

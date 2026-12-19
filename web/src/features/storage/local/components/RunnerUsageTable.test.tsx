@@ -2,10 +2,10 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
-import { mount, response, serve, setupAppTests } from '../../../test/app-harness';
+import { mount, response, serve, setupAppTests } from '../../../../test/app-harness';
 
 const access = vi.hoisted(() => vi.fn<() => string | undefined>());
-vi.mock('../models/access', () => ({ startStorageAccess: vi.fn(), storageAccess: access }));
+vi.mock('../../session/access', () => ({ startStorageAccess: vi.fn(), storageAccess: access }));
 setupAppTests();
 
 function runner(id: number, stopped = true) {

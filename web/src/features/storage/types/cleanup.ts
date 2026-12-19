@@ -14,3 +14,10 @@ export interface CleanupResult extends CleanupIdentity {
   status: 'deleted' | 'skipped' | 'failed' | 'unknown';
   message: string;
 }
+
+export type CleanupOutcome = CleanupItem & CleanupResult;
+
+export interface CleanupRequest {
+  items: CleanupItem[];
+  previous?: CleanupOutcome[];
+}

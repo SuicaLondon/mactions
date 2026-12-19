@@ -43,7 +43,7 @@ Start work when the operator opens the relevant view. Local shows scan progress 
 1. Start with nothing selected. Allow selection across stopped runners in Local and across repositories in GitHub.
 2. Offer **All** or items older than **7**, **30**, or **90 days**. Use the last modification time for local temporary files and diagnostic logs, creation time for artifacts, and last access time for caches. Select workspaces and download archives explicitly. Changing the age filter keeps your selections, including items hidden by the filter.
 3. Preview the affected runners or repositories, selected items, item count, and estimated space to reclaim. Warn that [deleted artifacts cannot be restored](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts). Require explicit confirmation.
-4. Recheck access and eligibility before deletion. Report successes, skips, failures, and unknown outcomes per item. Retry only explicit failures. If a response is lost between the browser, manager, or GitHub, refresh the inventory and verify the remaining items before selecting them again.
+4. Recheck access and eligibility before deletion. Report successes, skips, failures, and unknown outcomes per item. The latest results remain available when you leave the view and return in the same session. Retry only explicit failures. If a partial cleanup changes a workspace, refresh and review the remaining files again. Inspect the directory on the host if its ownership can no longer be verified. If a response is lost between the browser, manager, or GitHub, refresh the inventory and verify the remaining items before selecting them again.
 
 ## Access
 

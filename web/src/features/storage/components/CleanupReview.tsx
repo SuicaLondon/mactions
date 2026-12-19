@@ -1,7 +1,7 @@
 import { PendingLabel } from '../../../shared/ui/controls/buttons/PendingLabel';
 import { ModalDialog } from '../../../shared/ui/dialog/components/ModalDialog';
 import { cleanupKey } from '../models/cleanup-key';
-import { formatBytes } from '../models/usage';
+import { formatBytes } from '../models/format-bytes';
 import type { CleanupItem } from '../types/cleanup';
 
 interface CleanupReviewProps {

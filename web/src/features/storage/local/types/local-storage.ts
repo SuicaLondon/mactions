@@ -1,4 +1,4 @@
-import type { CleanupItem } from './cleanup';
+import type { CleanupItem } from '../../types/cleanup';
 
 export interface RunnerFile extends CleanupItem {
   modified: number;

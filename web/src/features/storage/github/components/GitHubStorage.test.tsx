@@ -81,6 +81,7 @@ it('shares the active scope, reports partial results and keeps them visible duri
   expect(await screen.findByText(/Repositories checked 1 of 1.*Incomplete coverage/)).toBeVisible();
   expect(screen.queryByRole('row', { name: /example\/other/ })).toBeNull();
   expect(screen.getByText('Check Actions read permissions.')).toBeVisible();
+  expect(screen.getByText(/refresh GitHub storage to retry/)).toBeVisible();
   expect(screen.getByText('Artifacts unavailable')).toBeVisible();
   refreshing = true;
   const button = screen.getByRole('button', { name: 'Refresh GitHub storage' });
@@ -189,6 +190,18 @@ it('loads details only on expansion, separates duplicate names and removes detai
   expect(second.getByText(/Incomplete.*Rate limit/)).toBeVisible();
   expect(second.getByText(/Check Actions read/)).toBeVisible();
   expect(second.queryByText('No caches')).toBeNull();
+  await user.click(second.getByRole('button', { name: 'Refresh items' }));
+  expect(second.getByText('Refreshing items…')).toBeVisible();
+  await act(async () =>
+    slow.release(
+      response({
+        artifacts: { items: [], error: null },
+        caches: { items: [], error: null },
+      }),
+    ),
+  );
+  expect(await second.findByText('No caches')).toBeVisible();
+  expect(second.queryByRole('button', { name: 'Refresh items' })).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'Filter repository' }));
   await user.click(await screen.findByRole('option', { name: /example\/build/ }));
   expect(await screen.findByText(/Repositories checked 1 of 1/)).toBeVisible();

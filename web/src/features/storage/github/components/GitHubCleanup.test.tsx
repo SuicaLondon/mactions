@@ -1,8 +1,8 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 
-import { mount, response, serve, setupAppTests } from '../../../../test/app-harness';
+import { gate, mount, response, serve, setupAppTests } from '../../../../test/app-harness';
 
 setupAppTests();
 afterEach(() => {
@@ -32,7 +32,7 @@ async function openGitHub(
         downloads: 0,
         archives: [],
       });
-    if (path === '/api/storage/github/repositories')
+    if (path.startsWith('/api/storage/github/repositories'))
       return response({ repositories: ['org/a', 'org/b'], messages: [] });
     if (path.startsWith('/api/storage/github/usage?')) {
       let artifacts = 1000;
@@ -146,6 +146,8 @@ it('refreshes affected items and summaries and retries only failed identities ac
   expect(await first.findByText('No artifacts')).toBeVisible();
   expect(await screen.findByText('Artifacts 1 KB')).toBeVisible();
   expect(screen.getByText('0 selected')).toBeVisible();
+  await user.click(second.getByRole('checkbox', { name: /Cache #9007199254740993/ }));
+  await user.click(second.getByRole('checkbox', { name: /Cache #3 / }));
   await user.click(results.getByRole('button', { name: 'Retry failed' }));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.queryByText(/org\/a/)).toBeNull();
@@ -157,4 +159,62 @@ it('refreshes affected items and summaries and retries only failed identities ac
   expect(results.getByText('Skipped')).toBeVisible();
   expect(second.queryByText('refs/heads/main')).toBeNull();
   expect(results.queryByRole('button', { name: 'Retry failed' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Review cleanup' }));
+  const next = within(screen.getByRole('dialog'));
+  expect(next.getByText(/Cache #3 /)).toBeVisible();
+  expect(next.queryByText(/Cache #9007199254740993/)).toBeNull();
+});
+
+it('requires a fresh inventory before selecting an uncertain deletion again', async () => {
+  const { user } = await openGitHub(true);
+  const refresh = gate();
+  let failed = true;
+  serve((path) => {
+    if (path === '/api/storage/github/cleanup') throw new TypeError('Connection lost');
+    if (path.startsWith('/api/storage/github/usage?'))
+      return response({ artifacts: 1000, caches: 0, cache_limit: null, messages: [] });
+    if (path.startsWith('/api/storage/github/items?')) {
+      if (failed) return refresh.next();
+      return response({
+        artifacts: { items: [entry], error: null },
+        caches: { items: [], error: null },
+      });
+    }
+  });
+  const item = screen.getByRole('checkbox', { name });
+  const group = screen.getByRole('checkbox', { name: 'Select visible artifacts in org/a' });
+  await user.click(item);
+  await user.click(screen.getByRole('button', { name: 'Review cleanup' }));
+  await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+  expect(await screen.findByText('Unknown')).toBeVisible();
+  expect(item).not.toBeChecked();
+  expect(item).toBeDisabled();
+  expect(group).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull();
+  await act(async () => refresh.release(response({ error: 'Request interrupted.' }, 500)));
+  await screen.findByRole('button', { name: 'Update failed' });
+  expect(item).toBeDisabled();
+  expect(group).toBeDisabled();
+  failed = false;
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(item).toBeEnabled());
+  expect(item).not.toBeChecked();
+  expect(group).toBeEnabled();
+});
+
+it('keeps cleanup results with their GitHub scope across view changes', async () => {
+  const { user } = await openGitHub(true);
+  await user.click(screen.getByRole('checkbox', { name }));
+  await user.click(screen.getByRole('button', { name: 'Review cleanup' }));
+  await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+  await screen.findByRole('region', { name: 'Cleanup results' });
+  await user.click(screen.getByRole('button', { name: 'Local' }));
+  await screen.findByRole('region', { name: 'Local storage' });
+  expect(screen.queryByRole('region', { name: 'Cleanup results' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'GitHub' }));
+  const results = within(await screen.findByRole('region', { name: 'Cleanup results' }));
+  expect(results.getByText(name)).toBeVisible();
+  await user.click(screen.getByRole('combobox', { name: 'Filter organization' }));
+  await user.click(await screen.findByRole('option', { name: /example.*Organization/ }));
+  expect(screen.queryByRole('region', { name: 'Cleanup results' })).toBeNull();
 });
