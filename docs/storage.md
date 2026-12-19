@@ -20,6 +20,8 @@ Show usage for every managed runner, regardless of state. Immediately before cle
 
 Keep cleanup within the selected managed data. Identify repository workspaces before offering them for deletion. A runner's registration target alone cannot identify every repository it has served. Preserve runner configuration, credentials, and files outside the managed directories. Local diagnostic logs are distinct from [published job logs](activity-navigation.md#details-and-output).
 
+Expand a runner to check the projects identified by its pipeline mappings. Missing or conflicting mappings leave directories visible without a cleanup option. Removing a project deletes its whole pipeline directory, including nested checkouts. The temporary file and diagnostic log list shows up to 500 eligible files per runner. A partial list still includes the full measured category sizes. Refresh after cleanup to inspect more files.
+
 ## GitHub
 
 Reuse the current [scope filters](activity-navigation.md#scope-and-views) from Runners and Runs. **Managed scopes** covers this Mac's registration targets. An organization selection covers its discoverable repositories, and a repository selection narrows the view to that repository.
@@ -29,7 +31,7 @@ Group results by repository and sort by combined storage size, largest first. Sh
 - **Artifacts** show the size of the artifacts in scope. Omit quota percentages because [GitHub shares the storage allowance with Packages](https://docs.github.com/en/billing/concepts/product-billing/github-actions#how-storage-billing-works), and the selected repositories may cover only part of an account.
 - **Caches** show a capacity bar per repository when its actual limit is available. If the limit is unknown, show usage alone.
 
-Artifact summaries scan up to 1,000 entries per repository and exclude expired artifacts. The combined size is for comparing repositories. Keep it separate from billing and quota calculations. Allow deletion of selected artifacts and cache entries across repositories while preserving workflow runs and their history.
+Choose **Load more repositories** to scan another group of up to 20 repositories. Artifact summaries scan up to 1,000 entries per repository and exclude expired artifacts. Expanded listings scan up to 1,000 entries of each type. The cache summary uses GitHub's reported usage even when the detailed list is incomplete. The combined size is for comparing repositories. Keep it separate from billing and quota calculations. Allow deletion of selected artifacts and cache entries across repositories while preserving workflow runs and their history.
 
 ## Loading and refresh
 
@@ -38,13 +40,13 @@ Start work when the operator opens the relevant view. Local shows scan progress 
 ## Manual cleanup
 
 1. Start with nothing selected. Allow selection across stopped runners in Local and across repositories in GitHub.
-2. Offer **All** or items older than **7**, **30**, or **90 days**. Use the last modification time for local temporary files and diagnostic logs, creation time for artifacts, and last access time for caches. Select workspaces and download archives explicitly. Filtering never selects items.
+2. Offer **All** or items older than **7**, **30**, or **90 days**. Use the last modification time for local temporary files and diagnostic logs, creation time for artifacts, and last access time for caches. Select workspaces and download archives explicitly. Changing the age filter keeps your selections, including items hidden by the filter.
 3. Preview the affected runners or repositories, selected items, item count, and estimated space to reclaim. Warn that [deleted artifacts cannot be restored](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts). Require explicit confirmation.
 4. Recheck access and eligibility before deletion. Report successes, skips, and failures per item. Let the operator retry failed items independently.
 
 ## Access
 
-Operators using the dashboard on the host Mac can clean local files. Deleting GitHub artifacts and caches also requires the appropriate GitHub permissions. Remote browsers, including LAN and Tailscale clients, have read-only access to both Storage views in v1.
+Operators using the dashboard on the host Mac can clean local files. Deleting GitHub [artifacts](https://docs.github.com/en/rest/actions/artifacts#delete-an-artifact) and [caches](https://docs.github.com/en/rest/actions/cache#delete-a-github-actions-cache-for-a-repository-using-a-cache-id) requires Actions write access to each target repository. Remote browsers, including LAN and Tailscale clients, have read-only access to both Storage views in v1.
 
 Run `mactions open` on the host to enable cleanup in the tab it opens. Opening an ordinary dashboard URL gives read-only Storage access. If the service restarts, open a new tab with `mactions open` to renew access.
 
