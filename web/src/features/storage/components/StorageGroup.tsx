@@ -27,13 +27,11 @@ export function StorageGroup({
   const all = checked === count;
   const partial = checked > 0 && !all;
   return (
-    <section aria-label={title}>
+    <div>
       <label
-        className={cn(
-          'sticky top-0 z-1 flex min-h-10 items-center gap-2 bg-inspector px-2 py-1',
-          'tabular-nums',
-          { 'cursor-pointer hover:text-accent': selectable && !disabled },
-        )}
+        className={cn('flex min-h-10 items-center gap-2 bg-inspector px-2 py-1', 'tabular-nums', {
+          'cursor-pointer hover:text-accent': selectable && !disabled,
+        })}
       >
         {selectable && (
           <input
@@ -76,7 +74,13 @@ export function StorageGroup({
           </span>
         )}
       </label>
-      <div className="ml-3.75 border-l border-line pl-2 max-md:pl-1">{children}</div>
-    </section>
+      <section
+        aria-label={title}
+        tabIndex={0}
+        className="ml-3.75 max-h-60 overflow-y-auto border-l border-line pl-2 max-md:pl-1"
+      >
+        {children}
+      </section>
+    </div>
   );
 }

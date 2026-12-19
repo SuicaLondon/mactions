@@ -30,7 +30,7 @@ export function StoragePage() {
     >
       <div className="contents lg:flex lg:items-center lg:gap-4">
         <div className="flex items-center gap-4 max-sm:gap-2">
-          <h1 className="text-lg font-semibold tracking-tight">Storage</h1>
+          <h1 className="text-base font-semibold tracking-tight">Storage</h1>
           <SegmentedControl label="Storage view" options={views} value={view} onChange={setView} />
         </div>
         {view === 'github' && (

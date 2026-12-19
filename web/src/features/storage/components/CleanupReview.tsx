@@ -9,11 +9,18 @@ import type { CleanupItem } from '../types/cleanup';
 interface CleanupReviewProps {
   items: CleanupItem[];
   pending: boolean;
+  disabled?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export function CleanupReview({ items, pending, onCancel, onConfirm }: CleanupReviewProps) {
+export function CleanupReview({
+  items,
+  pending,
+  onCancel,
+  onConfirm,
+  disabled,
+}: CleanupReviewProps) {
   const bytes = items.reduce((sum, item) => sum + item.bytes, 0);
   return (
     <ModalDialog
@@ -32,6 +39,7 @@ export function CleanupReview({ items, pending, onCancel, onConfirm }: CleanupRe
           </p>
           <ul
             aria-label="Selected items"
+            tabIndex={0}
             className={cn(
               'm-0 max-h-64 list-none divide-y divide-line overflow-y-auto',
               'rounded-lg border border-line bg-surface p-0',
@@ -68,7 +76,7 @@ export function CleanupReview({ items, pending, onCancel, onConfirm }: CleanupRe
             <button
               type="button"
               className="button-destructive"
-              disabled={pending}
+              disabled={pending || disabled}
               aria-busy={pending}
               onClick={onConfirm}
             >

@@ -1,5 +1,5 @@
 import { cn } from '../../../../shared/lib/cn';
-import { SvgIcon } from '../../../../shared/ui/icons/SvgIcon';
+import { CloudIcon } from '../../../../shared/ui/icons/CloudIcon';
 import { formatBytes } from '../../models/format-bytes';
 
 interface GitHubUsageProps {
@@ -27,9 +27,7 @@ export function GitHubUsage({ artifacts, caches, incomplete }: GitHubUsageProps)
     >
       <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h2 className="m-0 flex items-center gap-2 text-base font-semibold max-sm:text-sm">
-          <SvgIcon className="size-5 max-sm:hidden">
-            <path d="M6 18a4.5 4.5 0 0 1-.5-9A7 7 0 0 1 19 10a4 4 0 0 1 0 8Z" />
-          </SvgIcon>
+          <CloudIcon className="size-5 max-sm:hidden" />
           <span>
             GitHub Actions<span className="max-sm:sr-only"> storage</span>
           </span>

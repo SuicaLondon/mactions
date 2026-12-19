@@ -92,6 +92,7 @@ it('shows incomplete usage and keeps the last scan if a refresh fails', async ()
   await act(async () => scan.release(response({ error: 'Disk unavailable' }, 500)));
   expect(await screen.findByRole('button', { name: 'Update failed' })).toBeVisible();
   expect(screen.getByText('50 GB available')).toBeVisible();
+  expect(screen.getByText(/Last updated/)).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await act(async () => scan.release(response(empty)));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Update failed' })).toBeNull());
@@ -107,7 +108,7 @@ it('ranks runners by total disk usage and keeps logical sizes separate from used
       return response({
         ...empty,
         runners: [small, large],
-        volume: { total: 1000, used: 600, available: 400 },
+        volume: { total: 1000, used: 600, available: 100 },
       });
   });
   mount();
@@ -119,8 +120,9 @@ it('ranks runners by total disk usage and keeps logical sizes separate from used
   );
   expect(screen.getByText(/Logical file sizes exceed/)).toBeVisible();
   expect(screen.getByText('mactions 800 B')).toBeVisible();
-  expect(screen.getByRole('meter', { name: 'mactions disk usage' })).toHaveAttribute(
-    'aria-valuenow',
-    '600',
-  );
+  const meter = screen.getByRole('meter', { name: 'mactions disk usage' });
+  expect(meter).toHaveAttribute('aria-valuenow', '600');
+  expect(meter).toHaveAttribute('aria-valuetext', '600 B of 1 KB (capped at used space)');
+  expect(screen.getByText('100 B available')).toBeVisible();
+  expect(screen.getByText(/Other and reserved/)).toBeVisible();
 });

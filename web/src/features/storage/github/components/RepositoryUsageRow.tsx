@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cn } from '../../../../shared/lib/cn';
 import { ErrorState } from '../../../../shared/ui/feedback/components/ErrorState';
 import { ChevronIcon } from '../../../../shared/ui/icons/ChevronIcon';
-import { SvgIcon } from '../../../../shared/ui/icons/SvgIcon';
+import { RepositoryIcon } from '../../../../shared/ui/icons/RepositoryIcon';
 import { formatBytes } from '../../models/format-bytes';
 import type { GitHubSelection } from '../models/selection';
 import { combinedBytes } from '../models/usage';
@@ -49,7 +49,7 @@ export function RepositoryUsageRow({
             type="button"
             className={cn(
               'min-h-10 w-full scroll-my-20 justify-start gap-2 border-0 bg-transparent',
-              'p-0 text-left text-sm font-medium wrap-anywhere whitespace-normal shadow-none',
+              'p-0 text-left text-xs font-medium wrap-anywhere whitespace-normal shadow-none',
               'hover:text-accent aria-expanded:text-accent',
             )}
             aria-expanded={expanded}
@@ -62,9 +62,7 @@ export function RepositoryUsageRow({
                 { 'rotate-90': expanded },
               )}
             />
-            <SvgIcon className="size-4.5 text-muted">
-              <path d="M5 18V5a2 2 0 0 1 2-2h12v18H7a2.5 2.5 0 0 1 0-5h12M9 7v5" />
-            </SvgIcon>
+            <RepositoryIcon className="size-4.5 text-muted" />
             <span className="min-w-0">{repository}</span>
           </button>
           {error && !usage && (

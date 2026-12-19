@@ -18,11 +18,18 @@ import type { RunnerUsage } from '../types/local-storage';
 interface RunnerFilesProps {
   runners: RunnerUsage[];
   scannedAt: number;
+  disabled: boolean;
   selected: ReadonlySet<string>;
   onSelect: (items: CleanupItem[], checked: boolean) => void;
 }
 
-export function RunnerFiles({ runners, scannedAt, selected, onSelect }: RunnerFilesProps) {
+export function RunnerFiles({
+  runners,
+  scannedAt,
+  selected,
+  onSelect,
+  disabled,
+}: RunnerFilesProps) {
   const [days, setDays] = useState<StorageAge>(0);
   const listed = runners.filter((runner) => !!runner.files?.length || runner.files_truncated);
   if (!listed.length)
@@ -45,12 +52,7 @@ export function RunnerFiles({ runners, scannedAt, selected, onSelect }: RunnerFi
         </span>
         <StorageAgeFilter label="Last modified" days={days} onChange={setDays} />
       </header>
-      <div
-        role="group"
-        aria-label="Files by runner"
-        tabIndex={0}
-        className="max-h-72 divide-y divide-line overflow-y-auto"
-      >
+      <div role="group" aria-label="Files by runner" className="divide-y divide-line">
         {groups.map(({ runner, files }) => {
           // Omitted files are newer. Once the cutoff excludes a listed file, every match is visible.
           const partial = runner.files_truncated && files.length === runner.files?.length;
@@ -66,6 +68,7 @@ export function RunnerFiles({ runners, scannedAt, selected, onSelect }: RunnerFi
               count={files.length}
               checked={files.filter((file) => selected.has(file.id)).length}
               onSelect={selectAll}
+              disabled={disabled}
               filtered={days !== 0 || partial}
             >
               {!runner.stopped && (
@@ -84,13 +87,14 @@ export function RunnerFiles({ runners, scannedAt, selected, onSelect }: RunnerFi
                 <label
                   key={file.id}
                   className={cn(storageItemClasses, {
-                    'cursor-pointer hover:bg-accent/5': !!selectAll,
+                    'cursor-pointer hover:bg-accent/5': !disabled && !!selectAll,
                     'bg-accent/10': !!selectAll && selected.has(file.id),
                   })}
                 >
                   {selectAll && (
                     <input
                       type="checkbox"
+                      disabled={disabled}
                       className="size-3.5 min-h-0 shrink-0 scroll-my-12 accent-accent"
                       checked={selected.has(file.id)}
                       aria-label={`${name} · ${file.name}`}

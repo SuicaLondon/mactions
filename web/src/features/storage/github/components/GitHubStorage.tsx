@@ -56,13 +56,14 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
           />
         )}
         {loading && !rows.length && !error && (
-          <Skeleton
-            label="Loading GitHub storage"
-            className="rounded-xl border border-line bg-surface p-5 max-sm:p-4"
-          >
-            <span className="text-base font-semibold">Reading repository usage…</span>
-            <SkeletonLine className="my-3 h-5 w-full" />
-            <SkeletonLine className="h-4 w-52 max-sm:h-10" />
+          <Skeleton label="Loading GitHub storage">
+            <div className="rounded-xl border border-line bg-surface p-5 max-sm:p-4">
+              <span className="block text-base font-semibold">Reading repository usage…</span>
+              <SkeletonLine className="my-3 h-5 w-full" />
+              <SkeletonLine className="h-4 w-52 max-sm:h-10" />
+            </div>
+            <SkeletonLine className="mt-5 mb-3 h-5 w-40" />
+            <SkeletonLine className="h-52 w-full rounded-xl" />
           </Skeleton>
         )}
         {rows.length > 0 && (
@@ -102,9 +103,13 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
               <span className="max-sm:sr-only">
                 Repositories checked {rows.length} of {total}
                 {incomplete && ' · Incomplete coverage'}
+                {loading && ' · Loading…'}
               </span>
               <span className="sm:hidden" aria-hidden="true">
-                {rows.length}/{total} checked{incomplete && ' · Partial'}
+                {rows.length}/{total}
+                {loading && ' loading…'}
+                {!loading && ' checked'}
+                {!loading && incomplete && ' · Partial'}
               </span>
             </StorageHeader>
             {rows.length > 0 && (

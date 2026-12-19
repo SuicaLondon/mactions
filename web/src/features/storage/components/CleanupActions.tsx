@@ -13,6 +13,7 @@ import { CleanupReview } from './CleanupReview';
 interface CleanupActionsProps {
   selected: CleanupItem[];
   scope?: Scope;
+  disabled?: boolean;
   onConfirm: (items: CleanupItem[]) => void;
 }
 
@@ -22,7 +23,12 @@ const footerClasses = cn(
   'rounded-t-xl border border-b-0 border-line bg-surface px-5 py-3 max-sm:px-3',
 );
 
-export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsProps) {
+export function CleanupActions({
+  selected,
+  scope,
+  onConfirm,
+  disabled = false,
+}: CleanupActionsProps) {
   const [review, setReview] = useState<CleanupRequest>();
   const { mutate, latest } = useCleanup(scope);
   if (!storageAccess())
@@ -43,7 +49,7 @@ export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsPro
   let current = review;
   if (pending) current = latest.variables;
   function confirm() {
-    if (!review || pending) return;
+    if (!review || pending || disabled) return;
     mutate(review);
     onConfirm(review.items);
     setReview(undefined);
@@ -52,12 +58,17 @@ export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsPro
   return (
     <>
       {outcomes.length > 0 && (
-        <section aria-label="Cleanup results" aria-live="polite">
+        <section
+          aria-label="Cleanup results"
+          aria-live="polite"
+          className={cn({ 'pb-20': outcomes.some((item) => item.status !== 'deleted') })}
+        >
           <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="m-0 text-sm font-semibold">Cleanup results</h3>
             {failed.length > 0 && (
               <button
                 className="scroll-mb-24 max-md:min-h-10 pointer-coarse:min-h-10"
+                disabled={disabled}
                 type="button"
                 onClick={() =>
                   setReview({
@@ -71,6 +82,8 @@ export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsPro
             )}
           </header>
           <ul
+            tabIndex={0}
+            aria-label="Cleanup outcomes"
             className={cn(
               'm-0 max-h-64 list-none divide-y divide-line overflow-y-auto',
               'rounded-xl border border-line bg-surface p-0',
@@ -110,7 +123,7 @@ export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsPro
         <button
           className="min-h-8 button-primary px-4 max-md:min-h-10 pointer-coarse:min-h-10"
           type="button"
-          disabled={!selected.length}
+          disabled={disabled || !selected.length}
           onClick={() => setReview({ items: selected })}
         >
           Review cleanup
@@ -120,6 +133,7 @@ export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsPro
         <CleanupReview
           items={current.items}
           pending={pending}
+          disabled={disabled}
           onCancel={() => setReview(undefined)}
           onConfirm={confirm}
         />

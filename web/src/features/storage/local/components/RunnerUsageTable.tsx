@@ -11,19 +11,27 @@ import type { RunnerUsage } from '../types/local-storage';
 import { WorkspaceList } from './WorkspaceList';
 
 const categories = [
-  ['workspaces', 'Workspaces', 'bg-accent'],
-  ['temporary', 'Temporary files', 'bg-storage-teal'],
-  ['logs', 'Diagnostic logs', 'bg-muted/60'],
-  ['installation', 'Installation', 'bg-storage-violet'],
+  ['workspaces', 'Workspaces'],
+  ['temporary', 'Temporary files'],
+  ['logs', 'Diagnostic logs'],
+  ['installation', 'Installation'],
 ] as const;
+
+const categoryClasses = {
+  workspaces: 'bg-accent',
+  temporary: 'bg-storage-teal',
+  logs: 'bg-muted/60',
+  installation: 'bg-storage-violet',
+};
 
 interface RunnerUsageTableProps {
   runners: RunnerUsage[];
+  disabled: boolean;
   selected: Set<string>;
   onSelect: (items: CleanupItem[], checked: boolean) => void;
 }
 
-export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTableProps) {
+export function RunnerUsageTable({ runners, selected, onSelect, disabled }: RunnerUsageTableProps) {
   const [expanded, setExpanded] = useState(() => new Set<number>());
   let select: RunnerUsageTableProps['onSelect'] | undefined;
   if (storageAccess()) select = onSelect;
@@ -45,9 +53,9 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
           <th scope="col" className="h-9 w-1/4 bg-inspector pl-5">
             Runner
           </th>
-          {categories.map(([key, label, color]) => (
+          {categories.map(([key, label]) => (
             <th key={key} scope="col" className="bg-inspector px-1 text-right">
-              <span className={cn('mr-1.5 inline-block size-2 rounded-xs', color)} />
+              <span className={cn('mr-1.5 inline-block size-2 rounded-xs', categoryClasses[key])} />
               {label}
             </th>
           ))}
@@ -73,6 +81,7 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                 <button
                   type="button"
                   aria-label={'Workspaces on ' + runner.name}
+                  aria-describedby={'storage-runner-' + runner.id}
                   aria-expanded={expanded.has(runner.id)}
                   onClick={() => toggle(runner.id)}
                   className={cn(
@@ -90,7 +99,7 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                   />
                   <ServerIcon className="size-4.5 text-muted max-sm:hidden" />
                   <span className="min-w-0">
-                    <span className="flex text-sm font-medium whitespace-nowrap">
+                    <span className="flex text-xs font-medium whitespace-nowrap">
                       {runner.name.length <= 16 && <span className="truncate">{runner.name}</span>}
                       {runner.name.length > 16 && (
                         <>
@@ -99,15 +108,21 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                         </>
                       )}
                     </span>
-                    <span className="block truncate text-xs font-normal text-muted">
+                    <span
+                      id={'storage-runner-' + runner.id}
+                      className={cn('block text-xs font-normal whitespace-normal', {
+                        'text-muted': !runner.incomplete,
+                        'text-danger': runner.incomplete,
+                      })}
+                    >
                       {runner.stopped && 'Stopped'}
                       {!runner.stopped && 'Read-only'}
-                      {runner.incomplete && <span className="text-danger"> · Incomplete</span>}
+                      {runner.incomplete && ' · Incomplete'}
                     </span>
                   </span>
                 </button>
               </td>
-              {categories.map(([key, label, color]) => (
+              {categories.map(([key, label]) => (
                 <td
                   key={key}
                   className={cn(
@@ -116,7 +131,10 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                   )}
                 >
                   <span className="block text-muted md:hidden">
-                    <span className={cn('mr-1 inline-block size-2 rounded-xs', color)} /> {label}
+                    <span
+                      className={cn('mr-1 inline-block size-2 rounded-xs', categoryClasses[key])}
+                    />{' '}
+                    {label}
                   </span>
                   {formatBytes(runner[key])}
                 </td>
@@ -137,10 +155,10 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                     aria-hidden="true"
                     className="flex h-2 w-24 overflow-hidden rounded-sm bg-muted/10"
                   >
-                    {categories.map(([key, , color]) => (
+                    {categories.map(([key]) => (
                       <span
                         key={key}
-                        className={cn(color)}
+                        className={cn(categoryClasses[key])}
                         style={{ width: (runner[key] / largest) * 100 + '%' }}
                       />
                     ))}
@@ -158,7 +176,12 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                     'max-md:block',
                   )}
                 >
-                  <WorkspaceList runner={runner} selected={selected} onSelect={select} />
+                  <WorkspaceList
+                    disabled={disabled}
+                    runner={runner}
+                    selected={selected}
+                    onSelect={select}
+                  />
                 </td>
               </tr>
             )}

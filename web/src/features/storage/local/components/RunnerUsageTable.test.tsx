@@ -28,7 +28,7 @@ function runner(id: number, stopped = true) {
 
 const inventory = {
   volume: { total: 200_000, used: 100_000, available: 100_000 },
-  runners: [runner(1), runner(2), runner(3, false)],
+  runners: [runner(1), runner(2), { ...runner(3, false), incomplete: true }],
   downloads: 1000,
   archives: [{ kind: 'download', name: 'archive.tar.gz', id: 'archive', bytes: 1000 }],
   downloads_incomplete: false,
@@ -74,7 +74,9 @@ it('reviews selected workspaces across stopped runners with a shared download, k
   expect(group).toBeChecked();
   expect(group).toHaveProperty('indeterminate', false);
   expect(screen.getByRole('checkbox', { name: /Mini 2.*org\/web/ })).toBeChecked();
-  await user.click(screen.getByRole('button', { name: 'Workspaces on Mini 3' }));
+  const third = screen.getByRole('button', { name: 'Workspaces on Mini 3' });
+  expect(third).toHaveAccessibleDescription('Read-only · Incomplete');
+  await user.click(third);
   expect(screen.queryByRole('checkbox', { name: /Mini 3/ })).toBeNull();
   await user.click(screen.getByText('Shared downloads'));
   await user.click(screen.getByRole('checkbox', { name: 'archive.tar.gz' }));
@@ -98,4 +100,38 @@ it('reviews selected workspaces across stopped runners with a shared download, k
       ]),
     },
   ]);
+});
+
+it('keeps the local inventory readable but blocks cleanup after a failed refresh', async () => {
+  access.mockReturnValue('host-proof');
+  window.history.replaceState(null, '', '#/storage');
+  const host = {
+    ...runner(1),
+    temporary: 10,
+    files: [{ kind: 'temporary', id: 'temp', name: 'build.zip', bytes: 10, modified: 1000 }],
+  };
+  let failed = false;
+  serve((path) => {
+    if (path !== '/api/storage/local') return;
+    if (failed) return response({ error: 'Scan failed' }, 500);
+    return response({ ...inventory, runners: [host] });
+  });
+  mount();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Workspaces on Mini 1' }));
+  await user.click(screen.getByText('Temporary files and diagnostic logs'));
+  const workspace = screen.getByRole('checkbox', { name: /Mini 1.*org\/api/ });
+  const file = screen.getByRole('checkbox', { name: /build.zip/ });
+  const review = screen.getByRole('button', { name: 'Review cleanup' });
+  await user.click(workspace);
+  expect(review).toBeEnabled();
+  failed = true;
+  await user.click(screen.getByRole('button', { name: 'Refresh local storage' }));
+  await screen.findByRole('button', { name: 'Update failed' });
+  expect(workspace).toBeChecked();
+  expect(workspace).toBeDisabled();
+  expect(file).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /Select all workspaces/ })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /Select visible files/ })).toBeDisabled();
+  expect(review).toBeDisabled();
 });

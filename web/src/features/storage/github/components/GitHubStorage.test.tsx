@@ -38,6 +38,7 @@ it('reads GitHub usage only when opened, sorts incoming rows and shows only know
   await userEvent.click(github);
   expect(github).toHaveFocus();
   const row = within(await screen.findByRole('row', { name: /org\/a/ }));
+  expect(screen.getByText(/Repositories checked 1 of 2.*Loading/)).toBeVisible();
   expect(row.getByText('2 KB')).toBeVisible();
   expect(row.getByText('3 KB')).toBeVisible();
   expect(row.getByRole('meter', { name: 'org/a cache usage' })).toHaveAttribute(
@@ -299,5 +300,6 @@ it('offers a failed summary retry and keeps readable usage on a later refresh fa
   rejected = true;
   await userEvent.click(screen.getByRole('button', { name: 'Refresh GitHub storage' }));
   expect(await screen.findByRole('button', { name: 'Update failed' })).toBeVisible();
+  expect(screen.getByText(/Repositories checked 1 of 1.*Incomplete coverage/)).toBeVisible();
   expect(screen.getByText('Artifacts 2 KB')).toBeVisible();
 });

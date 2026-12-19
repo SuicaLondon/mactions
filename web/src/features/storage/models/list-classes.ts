@@ -6,7 +6,8 @@ export const storageDetailClasses = cn(
 );
 
 export const storageFilterClasses = cn(
-  'flex min-h-12 items-center justify-between gap-2 border-b border-line px-2',
+  'flex min-h-12 flex-wrap items-center justify-between gap-x-2 border-b',
+  'border-line px-2',
 );
 
 export const storageItemClasses = cn(

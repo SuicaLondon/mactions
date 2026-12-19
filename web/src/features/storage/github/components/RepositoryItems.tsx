@@ -44,30 +44,32 @@ export function RepositoryItems({
   return (
     <section aria-label={'Items in ' + repository} className={cn(storageDetailClasses)}>
       <header className={cn(storageFilterClasses)}>
-        {error && <UpdateFailedIndicator error={error} retrying={isFetching} onRetry={retry} />}
-        {!error && isFetching && (
-          <span role="status" className="text-muted">
-            Refreshing items…
-          </span>
-        )}
-        {!error && !isFetching && incomplete && (
-          <button type="button" onClick={retry}>
-            Refresh items
-          </button>
-        )}
-        {!error && !isFetching && !incomplete && (
-          <span className="text-muted tabular-nums">
-            {count} item{count !== 1 && 's'} total
-          </span>
-        )}
+        <div className="grid items-center">
+          <UpdateFailedIndicator
+            className="col-start-1 row-start-1"
+            error={error}
+            retrying={isFetching}
+            onRetry={retry}
+          />
+          {!error && (
+            <div className="col-start-1 row-start-1 text-muted tabular-nums">
+              {isFetching && <span role="status">Refreshing items…</span>}
+              {!isFetching && incomplete && (
+                <button type="button" onClick={retry}>
+                  Refresh items
+                </button>
+              )}
+              {!isFetching && !incomplete && (
+                <span>
+                  {count} item{count !== 1 && 's'} total
+                </span>
+              )}
+            </div>
+          )}
+        </div>
         <StorageAgeFilter label="Item age" days={days} onChange={setDays} />
       </header>
-      <div
-        role="group"
-        tabIndex={0}
-        aria-label="Artifacts and caches"
-        className="max-h-72 divide-y divide-line overflow-y-auto"
-      >
+      <div role="group" aria-label="Artifacts and caches" className="divide-y divide-line">
         <StorageItemList
           repository={repository}
           selection={selection}

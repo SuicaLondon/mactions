@@ -9,7 +9,7 @@ import { LocalCleanup } from './LocalCleanup';
 import { VolumeUsage } from './VolumeUsage';
 
 export function LocalStorage() {
-  const { data, dataUpdatedAt, error, isFetching, refetch } = useLocalStorage();
+  const { data, dataUpdatedAt, error, isFetching, fetchStatus, refetch } = useLocalStorage();
   const refresh = () => void refetch();
   return (
     <>
@@ -50,6 +50,7 @@ export function LocalStorage() {
             <LocalCleanup
               usage={data}
               scannedAt={dataUpdatedAt}
+              disabled={fetchStatus !== 'idle' || !!error}
               header={
                 <StorageHeader
                   title="Managed runners"

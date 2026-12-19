@@ -1,5 +1,5 @@
 import { cn } from '../../../../shared/lib/cn';
-import { SvgIcon } from '../../../../shared/ui/icons/SvgIcon';
+import { DriveIcon } from '../../../../shared/ui/icons/DriveIcon';
 import { formatBytes } from '../../models/format-bytes';
 import { runnerBytes } from '../models/usage';
 import type { LocalUsage } from '../types/local-storage';
@@ -7,10 +7,16 @@ import type { LocalUsage } from '../types/local-storage';
 export function VolumeUsage({ usage }: { usage: LocalUsage }) {
   const { volume, runners, downloads, manager = 0 } = usage;
   const managed = runners.reduce((sum, runner) => sum + runnerBytes(runner), downloads + manager);
-  const total = Math.max(1, volume.total);
+  const total = volume.total;
   // Logical file sizes can exceed physical usage on a volume with shared blocks.
   const used = Math.min(volume.used, total);
   const measured = Math.min(managed, used);
+  // Free blocks can include space reserved by the filesystem.
+  const available = Math.min(volume.available, total - used);
+  const other = total - measured - available;
+  const reserved = total - used - available;
+  let valueText = formatBytes(measured) + ' of ' + formatBytes(total);
+  if (managed > used) valueText += ' (capped at used space)';
   return (
     <section
       className={cn(
@@ -26,11 +32,7 @@ export function VolumeUsage({ usage }: { usage: LocalUsage }) {
         )}
       >
         <h2 className="m-0 flex items-center gap-2 text-base font-semibold max-sm:text-sm">
-          <SvgIcon className="size-5 max-sm:hidden">
-            <path d="m2.5 14 3-9a1.5 1.5 0 0 1 1.4-1h10.2a1.5 1.5 0 0 1 1.4 1l3 9" />
-            <rect x="2.5" y="12.5" width="19" height="7.5" rx="2" />
-            <path d="M6.5 16.25h.01M10 16.25h.01" />
-          </SvgIcon>
+          <DriveIcon className="size-5 max-sm:hidden" />
           Local storage
         </h2>
         <div className="flex items-center gap-3 max-sm:gap-2">
@@ -42,14 +44,14 @@ export function VolumeUsage({ usage }: { usage: LocalUsage }) {
         role="meter"
         aria-label="mactions disk usage"
         aria-valuemin={0}
-        aria-valuemax={total}
+        aria-valuemax={Math.max(1, total)}
         aria-valuenow={measured}
-        aria-valuetext={formatBytes(managed) + ' of ' + formatBytes(volume.total)}
+        aria-valuetext={valueText}
         className="flex h-5 gap-0.5 overflow-hidden rounded-md bg-surface"
       >
         {measured > 0 && <span className="bg-accent" style={{ flexGrow: measured }} />}
-        {used > measured && <span className="bg-muted/50" style={{ flexGrow: used - measured }} />}
-        {total > used && <span className="bg-muted/15" style={{ flexGrow: total - used }} />}
+        {other > 0 && <span className="bg-muted/50" style={{ flexGrow: other }} />}
+        {available > 0 && <span className="bg-muted/15" style={{ flexGrow: available }} />}
       </div>
       <div
         className={cn(
@@ -61,17 +63,18 @@ export function VolumeUsage({ usage }: { usage: LocalUsage }) {
           <span className="size-2.5 rounded-xs bg-accent" />
           mactions {formatBytes(managed)}
         </span>
-        {used > measured && (
+        {other > 0 && (
           <span className="inline-flex items-center gap-2 text-muted max-sm:gap-1">
             <span className="size-2.5 rounded-xs bg-muted/50" />
             <span>
-              Other<span className="max-sm:sr-only"> disk usage</span>
+              Other{reserved > 0 && ' and reserved'}
+              {reserved === 0 && <span className="max-sm:sr-only"> disk usage</span>}
             </span>
           </span>
         )}
         <span className="inline-flex items-center gap-2 max-sm:gap-1 sm:ml-auto">
           <span className="size-2.5 rounded-xs bg-muted/15" />
-          {formatBytes(volume.available)} available
+          {formatBytes(available)} available
         </span>
       </div>
       {managed > used && (

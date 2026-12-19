@@ -9,11 +9,12 @@ import type { RunnerUsage } from '../types/local-storage';
 
 interface WorkspaceListProps {
   runner: RunnerUsage;
+  disabled: boolean;
   selected: Set<string>;
   onSelect?: (items: CleanupItem[], checked: boolean) => void;
 }
 
-export function WorkspaceList({ runner, selected, onSelect }: WorkspaceListProps) {
+export function WorkspaceList({ runner, selected, onSelect, disabled }: WorkspaceListProps) {
   const items = workspaceItems(runner);
   const options = new Map(items.map((item) => [item.id, item]));
   const projects = runner.projects ?? [];
@@ -24,8 +25,7 @@ export function WorkspaceList({ runner, selected, onSelect }: WorkspaceListProps
   return (
     <section
       aria-label={'Workspaces on ' + runner.name}
-      tabIndex={0}
-      className={cn(storageDetailClasses, 'max-h-72 overflow-y-auto border-t-0')}
+      className={cn(storageDetailClasses, 'border-t-0')}
     >
       {runner.incomplete && (
         <p className="text-danger">
@@ -41,13 +41,14 @@ export function WorkspaceList({ runner, selected, onSelect }: WorkspaceListProps
         count={items.length}
         checked={items.filter((item) => selected.has(item.id)).length}
         onSelect={selectAll}
+        disabled={disabled}
       >
         {projects.map(({ directory, repository, bytes, id }) => {
           const item = id && options.get(id);
           return (
             <label
               className={cn(storageItemClasses, {
-                'cursor-pointer hover:bg-accent/5': !!onSelect && !!item,
+                'cursor-pointer hover:bg-accent/5': !disabled && !!onSelect && !!item,
                 'bg-accent/10': !!item && selected.has(item.id),
               })}
               key={directory}
@@ -55,6 +56,7 @@ export function WorkspaceList({ runner, selected, onSelect }: WorkspaceListProps
               {onSelect && item && (
                 <input
                   type="checkbox"
+                  disabled={disabled}
                   className="size-3.5 min-h-0 shrink-0 scroll-my-12 accent-accent"
                   aria-label={item.name}
                   checked={selected.has(item.id)}
