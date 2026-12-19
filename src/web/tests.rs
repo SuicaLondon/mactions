@@ -157,3 +157,108 @@ fn activity_scope_rejects_repository_outside_the_selected_organization() {
             .contains("selected organization"));
     }
 }
+
+fn local_storage(manager: &Manager) -> serde_json::Value {
+    let mut request = TestRequest::new()
+        .with_method(Method::Get)
+        .with_path("/api/storage/local")
+        .into();
+    let (status, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    assert_eq!(status, 200);
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn local_storage_measures_the_volume_without_runners_or_github() {
+    let (_temp, manager) = manager();
+    let value = local_storage(&manager);
+    let volume = &value["volume"];
+    assert_eq!(volume["total"], fs2::total_space(&manager.root).unwrap());
+    assert!(volume["available"].as_u64().unwrap() > 0);
+    assert!(volume["used"].as_u64().unwrap() > 0);
+    assert_eq!(value["runners"], json!([]));
+    assert_eq!(value["downloads"], 0);
+    assert_eq!(value["incomplete"], false);
+}
+
+fn storage_runner(manager: &Manager, id: u64, enabled: bool) -> std::path::PathBuf {
+    let path = manager.root.join(format!("actions-runner-{id}"));
+    manager
+        .save(&crate::core::Runner {
+            id,
+            name: format!("Runner {id}"),
+            target: crate::core::Target::new("org", "test").unwrap(),
+            labels: vec![],
+            path: path.clone(),
+            version: None,
+            github_id: None,
+            enabled,
+            phase: if enabled { "ready" } else { "stopped" }.into(),
+            error: None,
+            deregistered: false,
+            registration_attempted: false,
+        })
+        .unwrap();
+    path
+}
+
+#[test]
+fn local_storage_counts_each_managed_file_once_and_refreshes_on_request() {
+    use std::fs;
+    let (_temp, manager) = manager();
+    let first = storage_runner(&manager, 1, true);
+    let second = storage_runner(&manager, 2, false);
+    for dir in ["_work/repo/src", "_work/_temp", "_diag", "logs", "bin"] {
+        fs::create_dir_all(first.join(dir)).unwrap();
+    }
+    fs::create_dir(&second).unwrap();
+    let downloads = manager.root.join("downloads");
+    fs::create_dir(&downloads).unwrap();
+    fs::write(downloads.join("runner.tar.gz"), "archive").unwrap();
+    fs::write(first.join("bin/Runner.Worker"), "binary").unwrap();
+    fs::write(first.join("_work/_temp/cache"), "temp").unwrap();
+    fs::write(first.join("_work/repo/src/index"), "source").unwrap();
+    fs::hard_link(
+        first.join("_work/repo/src/index"),
+        first.join("_work/repo/linked"),
+    )
+    .unwrap();
+    fs::write(first.join("_diag/Runner.log"), "log").unwrap();
+    fs::write(first.join("logs/stdout.log"), "stdout").unwrap();
+    fs::write(manager.root.join("unmanaged"), "ignore").unwrap();
+    let usage = local_storage(&manager);
+    assert_eq!(usage["runners"].as_array().unwrap().len(), 2);
+    let row = &usage["runners"][0];
+    assert_eq!(row["name"], "Runner 1");
+    assert_eq!(row["installation"], 6);
+    assert_eq!(row["workspaces"], 6);
+    assert_eq!(row["temporary"], 4);
+    assert_eq!(row["logs"], 9);
+    assert_eq!(usage["downloads"], 7);
+    assert_eq!(usage["incomplete"], false);
+    fs::write(second.join("config.sh"), "script").unwrap();
+    assert_eq!(local_storage(&manager)["runners"][1]["installation"], 6);
+    assert_eq!(
+        fs::read_to_string(first.join("_work/repo/src/index")).unwrap(),
+        "source"
+    );
+}
+
+#[test]
+fn local_storage_reports_partial_results_and_ignores_linked_directories() {
+    let (_temp, manager) = manager();
+    let first = storage_runner(&manager, 1, true);
+    storage_runner(&manager, 2, false);
+    std::fs::create_dir(&first).unwrap();
+    std::fs::write(first.join(".credentials"), "private").unwrap();
+    std::os::unix::fs::symlink(&manager.root, first.join("_work")).unwrap();
+    std::os::unix::fs::symlink(&first, manager.root.join("downloads")).unwrap();
+    let usage = local_storage(&manager);
+    assert_eq!(usage["incomplete"], true);
+    assert_eq!(usage["runners"][0]["installation"], 7);
+    assert_eq!(usage["runners"][0]["workspaces"], 0);
+    assert_eq!(usage["runners"][1]["incomplete"], true);
+    assert_eq!(usage["downloads"], 0);
+    assert_eq!(usage["downloads_incomplete"], true);
+    assert!(!usage.to_string().contains("private"));
+}

@@ -31,6 +31,7 @@ pub(super) fn route(
             return Ok((200, "application/json; charset=utf-8", result.to_string()));
         }
         let result = match path {
+            "/api/storage/local" => crate::storage::local(manager)?,
             "/api/runners" => manager.list(param("local") != Some("1"))?,
             "/api/github/connection" => github::connection(manager),
             "/api/github/auth" => auth.status(),

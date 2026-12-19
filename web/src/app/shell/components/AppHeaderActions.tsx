@@ -22,7 +22,7 @@ export function AppHeaderActions({ onShowShortcuts }: { onShowShortcuts: () => v
     dataDirectory = <SkeletonLine className="size-7.25 max-md:size-10 pointer-coarse:size-10" />;
   }
   return (
-    <div className="ml-auto flex w-auto shrink-0 items-center gap-2 max-sm:gap-1">
+    <div className="ml-auto flex w-auto shrink-0 items-center gap-2 max-sm:gap-0">
       <GitHubStatus interactive={!starting} onOpen={openSetup} />
       {/* Always rendered so the header keeps its width during startup. Touch-only devices have
       no keyboard to use the shortcuts with, so the button is hidden there. */}

@@ -1,9 +1,10 @@
 import type { Scope } from '../../../features/actions/data/types/activity-types';
+import type { ActivityView } from './activity-views';
 
 const NAVIGATION_KEY = 'mactions.navigation.v1';
 
 export interface AppPreferences {
-  view: 'runners' | 'runs';
+  view: ActivityView;
   scope: Scope;
   runnerSearch: string;
   runSearch: string;
@@ -49,7 +50,7 @@ export function readPreferences(): AppPreferences {
       repository = '';
     }
     let view: AppPreferences['view'] = 'runners';
-    if (saved.view === 'runs') view = 'runs';
+    if (saved.view === 'runs' || saved.view === 'storage') view = saved.view;
     return {
       view,
       scope: {

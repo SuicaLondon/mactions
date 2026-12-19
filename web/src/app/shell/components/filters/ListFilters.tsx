@@ -22,6 +22,7 @@ export function ListFilters() {
   const connected = useGitHubConnected();
   const runsList = isRunsList(page, preferences.view);
   const showScope = page.type === 'list';
+  if (preferences.view === 'storage') return null;
   if (starting) return <ListFiltersSkeleton runsList={runsList} showScope={showScope} />;
   const { filterLabel, searchLabel, statusLabel, statusOptions } = listFilterCopy(runsList);
   let search = preferences.runnerSearch;

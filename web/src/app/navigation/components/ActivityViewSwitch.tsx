@@ -26,7 +26,7 @@ export function ActivityViewSwitch({
           className={cn(
             'h-7 min-h-7 rounded-md border-0 px-3 py-0 text-xs font-medium transition-colors',
             'max-md:h-10 max-md:min-h-10 pointer-coarse:h-10 pointer-coarse:min-h-10',
-            'duration-150 hover:filter-none active:translate-y-0',
+            'duration-150 hover:filter-none active:translate-y-0 max-sm:px-1',
             'focus-visible:outline-offset-0 motion-reduce:transition-none',
             {
               'bg-control text-foreground shadow-xs ring-1 ring-control-border':

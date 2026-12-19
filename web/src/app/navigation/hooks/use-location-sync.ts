@@ -34,7 +34,7 @@ function savedLocation(hash: string): PageLocation | null {
   const saved = stateRecord().mactionsPages;
   if (!isRecord(saved) || !Array.isArray(saved.pages)) return null;
   const { view } = saved;
-  if (view !== 'runners' && view !== 'runs') return null;
+  if (view !== 'runners' && view !== 'runs' && view !== 'storage') return null;
   // The pages were saved by this app; an entry from another version must still name this URL.
   const pages = saved.pages as Page[];
   try {

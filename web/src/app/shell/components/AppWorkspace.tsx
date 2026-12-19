@@ -31,7 +31,7 @@ export function AppWorkspace() {
       <header
         className={cn(
           'flex min-h-12 shrink-0 items-center gap-4.5 border-b border-line',
-          'bg-toolbar px-4 py-1.75 max-sm:gap-2 max-sm:py-1.5',
+          'flex-wrap bg-toolbar px-4 py-1.75 max-sm:gap-1 max-sm:px-2 max-sm:py-1.5',
         )}
       >
         <AppNavigation />

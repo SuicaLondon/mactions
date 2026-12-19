@@ -57,6 +57,7 @@ it('opens the shortcut list with ? and from the header button', async () => {
     '/',
     '1',
     '2',
+    '3',
     'r',
     'n',
     'j / k',
