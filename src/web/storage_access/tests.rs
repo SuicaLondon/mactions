@@ -1,0 +1,110 @@
+use super::*;
+use crate::web::header;
+use serde_json::json;
+use tiny_http::TestRequest;
+
+#[test]
+fn only_a_confirmed_local_browser_with_the_current_key_can_clean_up() {
+    let root = tempfile::tempdir().unwrap();
+    let request = || {
+        TestRequest::new()
+            .with_header(header("Host", "127.0.0.1:8787"))
+            .with_header(header("Origin", "http://127.0.0.1:8787"))
+    };
+    let key = issue(root.path()).unwrap();
+    let payload = json!({"access": key, "confirm": true});
+    let allowed = |request: TestRequest, data: &Value| {
+        require_local(&request.into(), root.path(), data).is_ok()
+    };
+    assert!(allowed(request(), &payload));
+    assert!(!allowed(request(), &json!({"confirm":true})));
+    assert!(!allowed(request(), &json!({"access":key})));
+    for addr in ["192.168.1.20:5000", "100.80.1.3:5000"] {
+        assert!(!allowed(
+            request().with_remote_addr(addr.parse().unwrap()),
+            &payload
+        ));
+    }
+    for field in ["Forwarded", "X-Forwarded-For", "Tailscale-User-Login"] {
+        assert!(!allowed(
+            request().with_header(header(field, "proxy")),
+            &payload
+        ));
+    }
+    assert!(!allowed(TestRequest::new(), &payload));
+    issue(root.path()).unwrap();
+    assert!(!allowed(request(), &payload));
+}
+
+#[test]
+fn the_http_server_allows_only_confirmed_cleanup_from_the_launched_dashboard() {
+    use crate::{core::Manager, github::Auth, native::Native, web::handle};
+    use std::{fs, sync::Arc, thread, time::Duration};
+
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let manager = Manager::new(
+        root.into(),
+        Arc::new(Native::new(root.into(), "/unused".into())),
+    )
+    .unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", server.server_addr());
+    let client = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(5)))
+        .build()
+        .new_agent();
+    let key = issue(root).unwrap();
+    assert!(launch_url(root).ends_with(&key));
+    let downloads = root.join("downloads");
+    fs::create_dir(&downloads).unwrap();
+    let archive = downloads.join("actions-runner-osx-arm64-2.328.0.tar.gz");
+    fs::write(&archive, "fixture").unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let auth = Auth::default();
+            for _ in 0..5 {
+                let request = server
+                    .recv_timeout(Duration::from_secs(6))
+                    .unwrap()
+                    .unwrap();
+                handle(request, &manager, &auth);
+            }
+        });
+        let listing = client
+            .get(format!("{origin}/api/storage/local"))
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap();
+        assert!(!listing.contains(&key));
+        let inventory: Value = serde_json::from_str(&listing).unwrap();
+        let id = inventory["archives"][0]["id"].as_str().unwrap();
+        let cleanup = |proof: &str, confirm: bool, proxy: bool| {
+            let mut request = client
+                .post(format!("{origin}/api/storage/cleanup"))
+                .header("Content-Type", "application/json")
+                .header("Origin", &origin)
+                .header("X-Mactions", "1");
+            if proxy {
+                request = request.header("X-Forwarded-For", "100.64.1.2");
+            }
+            request
+                .send(
+                    json!({"access":proof,"confirm":confirm,"items":[{"kind":"download","id":id}]})
+                        .to_string(),
+                )
+                .unwrap()
+                .status()
+        };
+        assert!(cleanup("", true, false).is_client_error());
+        assert!(cleanup(&key, false, false).is_client_error());
+        assert!(cleanup(&key, true, true).is_client_error());
+        assert!(archive.exists());
+        assert!(cleanup(&key, true, false).is_success());
+        assert!(!archive.exists());
+    });
+}

@@ -5,7 +5,7 @@ import { UpdateFailedIndicator } from '../../../shared/ui/feedback/components/Up
 import { Skeleton } from '../../../shared/ui/loading/components/Skeleton';
 import { SkeletonLine } from '../../../shared/ui/loading/components/SkeletonLine';
 import { useLocalStorage } from '../hooks/use-local-storage';
-import { formatBytes } from '../models/usage';
+import { LocalCleanup } from './LocalCleanup';
 import { RunnerUsageTable } from './RunnerUsageTable';
 import { VolumeUsage } from './VolumeUsage';
 
@@ -46,11 +46,7 @@ export function LocalStorage() {
             <h3 className="mb-2 text-sm font-semibold">Managed runners</h3>
             <RunnerUsageTable runners={data.runners} />
           </div>
-          <div className="flex items-center justify-between gap-3 border-y border-line p-3">
-            <span className="font-medium">Shared downloads</span>
-            {data.downloads_incomplete && <span className="text-danger">Incomplete</span>}
-            <span className="tabular-nums">{formatBytes(data.downloads)}</span>
-          </div>
+          <LocalCleanup usage={data} />
           <p className="m-0 text-muted" role="status">
             {isFetching && 'Scanning… '}
             Last updated {formatDateTime(dataUpdatedAt)}

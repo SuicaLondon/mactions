@@ -1,7 +1,9 @@
 //! On-demand disk usage of this Mac's managed runners.
+mod downloads;
+
 use crate::core::Manager;
-use anyhow::Result;
-use serde::Serialize;
+use anyhow::{ensure, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::Path};
 
@@ -36,7 +38,12 @@ struct Scan {
 
 impl Scan {
     // Keep walking siblings when files disappear or a directory can't be read.
-    fn walk(&mut self, dir: &Path, depth: usize, visit: &mut impl FnMut(&Path, u64)) -> bool {
+    fn walk(
+        &mut self,
+        dir: &Path,
+        depth: usize,
+        visit: &mut impl FnMut(&Path, &fs::Metadata),
+    ) -> bool {
         // Bound open directories and stack use even for a deeply nested workspace.
         if depth >= 128 {
             return false;
@@ -55,7 +62,7 @@ impl Scan {
             } else if meta.is_dir() {
                 complete &= self.walk(&path, depth + 1, visit);
             } else if meta.is_file() && (meta.nlink() == 1 || self.linked.insert(meta.ino())) {
-                visit(&path, meta.len());
+                visit(&path, &meta);
             }
         }
         complete
@@ -72,9 +79,9 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
     let mut incomplete = false;
     for runner in manager.records()? {
         let mut usage = Usage::default();
-        let complete = scan.walk(&runner.path, 0, &mut |path, bytes| {
+        let complete = scan.walk(&runner.path, 0, &mut |path, meta| {
             if let Ok(relative) = path.strip_prefix(&runner.path) {
-                usage.add(relative, bytes);
+                usage.add(relative, meta.len());
             }
         });
         incomplete |= !complete;
@@ -86,10 +93,16 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
     }
     let cache = manager.root.join("downloads");
     let mut downloads = 0u64;
+    let mut archives = Vec::new();
     let downloads_incomplete = match cache.symlink_metadata() {
         Ok(meta) if meta.is_dir() && meta.dev() == scan.device => {
-            !scan.walk(&cache, 0, &mut |_, bytes| {
-                downloads = downloads.saturating_add(bytes)
+            !scan.walk(&cache, 0, &mut |path, meta| {
+                downloads = downloads.saturating_add(meta.len());
+                if path.parent() == Some(cache.as_path()) {
+                    if let Some(archive) = downloads::archive(path, meta) {
+                        archives.push(archive);
+                    }
+                }
             })
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
@@ -103,7 +116,41 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
         },
         "runners": runners,
         "downloads": downloads,
+        "archives": archives,
         "downloads_incomplete": downloads_incomplete,
         "incomplete": incomplete || downloads_incomplete,
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    kind: String,
+    id: String,
+}
+
+pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
+    let selection: Vec<Selection> = serde_json::from_value(items.clone())?;
+    ensure!(!selection.is_empty(), "Select at least one item");
+    let guard = crate::installation::operation_guard(&manager.root);
+    let mut results = Vec::new();
+    for item in selection {
+        let result = match &guard {
+            Err(error) => Err(anyhow::anyhow!(error.to_string())),
+            Ok(_) => match item.kind.as_str() {
+                "download" => downloads::remove(&manager.root, &item.id),
+                _ => Ok(false),
+            },
+        };
+        let (status, message) = match result {
+            Ok(true) => ("deleted", String::new()),
+            Ok(false) => (
+                "skipped",
+                "Item changed or is no longer eligible.".to_owned(),
+            ),
+            Err(error) => ("failed", error.to_string()),
+        };
+        results.push(json!({"id":item.id,"status":status,"message":message}));
+    }
+    Ok(json!({"results":results}))
 }

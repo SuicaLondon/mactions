@@ -1,3 +1,5 @@
+mod github_storage;
+
 use super::*;
 use crate::native::Native;
 use tiny_http::TestRequest;
@@ -263,4 +265,120 @@ fn local_storage_reports_partial_results_and_ignores_linked_directories() {
     assert!(!usage.to_string().contains("private"));
 }
 
-mod github_storage;
+#[test]
+fn local_storage_only_offers_completed_runner_archives_for_cleanup() {
+    use std::fs;
+    let (_temp, manager) = manager();
+    let dir = manager.root.join("downloads");
+    fs::create_dir(&dir).unwrap();
+    let archive = "actions-runner-osx-arm64-2.329.1.tar.gz";
+    fs::write(dir.join(archive), "download").unwrap();
+    fs::write(
+        dir.join("actions-runner-osx-arm64-2.330.0.tar.partial"),
+        "partial",
+    )
+    .unwrap();
+    fs::write(dir.join("personal.tar.gz"), "other").unwrap();
+    std::os::unix::fs::symlink(
+        dir.join(archive),
+        dir.join("actions-runner-osx-arm64-2.338.0.tar.gz"),
+    )
+    .unwrap();
+    let response = local_storage(&manager);
+    let archives = response["archives"].as_array().unwrap();
+    assert_eq!(archives.len(), 1);
+    assert_eq!(archives[0]["kind"], "download");
+    assert_eq!(archives[0]["name"], archive);
+    assert_eq!(archives[0]["bytes"], 8);
+    assert!(archives[0]["id"].is_string());
+    assert_eq!(response["downloads"], 20);
+}
+
+fn local_cleanup(manager: &Manager, items: serde_json::Value) -> serde_json::Value {
+    let access = super::storage_access::issue(&manager.root).unwrap();
+    let payload = json!({"access":access,"confirm":true,"items":items});
+    let mut request = TestRequest::new()
+        .with_method(Method::Post)
+        .with_path("/api/storage/cleanup")
+        .with_header(header("Content-Type", "application/json"))
+        .with_header(header("X-Mactions", "1"))
+        .with_header(header("Host", "127.0.0.1:8787"))
+        .with_header(header("Origin", "http://127.0.0.1:8787"))
+        .with_body(payload.to_string().leak())
+        .into();
+    let (_, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn cleanup_rechecks_archive_identity_after_preview_and_skips_unrelated_files() {
+    use std::fs;
+    let (_temp, manager) = manager();
+    let dir = manager.root.join("downloads");
+    fs::create_dir(&dir).unwrap();
+    let a = "actions-runner-osx-arm64-2.329.0.tar.gz";
+    let b = "actions-runner-osx-arm64-2.330.0.tar.gz";
+    let c = "actions-runner-osx-x64-2.228.0.tar.gz";
+    for name in [a, b, c, "build.tar.gz", "installer.partial"] {
+        fs::write(dir.join(name), "test").unwrap();
+    }
+    let preview = local_storage(&manager);
+    let item = |name: &str| {
+        let archive = preview["archives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == name)
+            .unwrap();
+        json!({"kind":"download","id":archive["id"]})
+    };
+    fs::write(dir.join(a), "changed after preview").unwrap();
+    let output = local_cleanup(
+        &manager,
+        json!([item(a),item(b),{"kind":"download","id":"../manager.json"}]),
+    );
+    assert_eq!(output["results"][0]["status"], "skipped");
+    assert_eq!(output["results"][1]["status"], "deleted");
+    assert_eq!(output["results"][2]["status"], "skipped");
+    assert!(!dir.join(b).exists());
+    for name in [a, c, "build.tar.gz", "installer.partial"] {
+        assert!(dir.join(name).exists());
+    }
+}
+
+#[test]
+fn cleanup_protects_a_download_started_after_preview_and_allows_retry() {
+    let (_temp, manager) = manager();
+    let cache = manager.root.join("downloads");
+    std::fs::create_dir(&cache).unwrap();
+    let file = cache.join("actions-runner-osx-x64-2.328.0.tar.gz");
+    std::fs::write(&file, "download").unwrap();
+    let id = &local_storage(&manager)["archives"][0]["id"];
+    let items = json!([{"kind":"download","id":id}]);
+    let guard = crate::installation::operation_guard(&manager.root).unwrap();
+    let blocked = local_cleanup(&manager, items.clone());
+    assert_eq!(blocked["results"][0]["status"], "failed");
+    assert!(file.exists());
+    drop(guard);
+    assert_eq!(
+        local_cleanup(&manager, items)["results"][0]["status"],
+        "deleted"
+    );
+    assert!(!file.exists());
+}
+
+#[test]
+fn cleanup_skips_a_cache_replaced_by_a_link_after_preview() {
+    let (_temp, manager) = manager();
+    let cache = manager.root.join("downloads");
+    let other = manager.root.join("unrelated");
+    std::fs::create_dir(&cache).unwrap();
+    let name = "actions-runner-osx-x64-2.330.1.tar.gz";
+    std::fs::write(cache.join(name), "download").unwrap();
+    let id = &local_storage(&manager)["archives"][0]["id"];
+    std::fs::rename(&cache, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &cache).unwrap();
+    let result = local_cleanup(&manager, json!([{"kind":"download","id":id}]));
+    assert_eq!(result["results"][0]["status"], "skipped");
+    assert!(other.join(name).exists());
+}
