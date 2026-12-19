@@ -215,3 +215,89 @@ fn conflicting_workspace_or_checkout_claims_protect_reviewed_directories() {
         assert!(work.join("api/api/source").exists());
     }
 }
+
+fn add_checkout(work: &Path, path: &str) {
+    let mapping = work.join("_PipelineMapping/test/api/PipelineFolder.json");
+    let text = fs::read_to_string(&mapping).unwrap();
+    let mut record: serde_json::Value =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap();
+    record["repositories"]["test/lib"] = json!({"repositoryPath":path});
+    fs::write(mapping, record.to_string()).unwrap();
+    fs::create_dir_all(work.join(path)).unwrap();
+}
+
+#[test]
+fn interrupted_cleanup_preserves_checkout_evidence_and_requires_fresh_review() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_temp, manager, _) = local_runner::fixture();
+    let work = storage_runner(&manager, 1, false).join("_work");
+    workspace(&work, "test/api", "api");
+    add_checkout(&work, "api/api/deps/lib");
+    let deps = work.join("api/api/deps");
+    fs::write(work.join("api/output"), "build").unwrap();
+    // Allow files to be removed, then block removal of the nested checkout.
+    fs::set_permissions(&deps, fs::Permissions::from_mode(0o500)).unwrap();
+    let original = selection(&local_storage(&manager), 0, "test/api");
+    let result = local_cleanup(&manager, json!([original]));
+    fs::set_permissions(&deps, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result["results"][0]["status"], "skipped");
+    let warning = result["results"][0]["message"].as_str().unwrap();
+    assert!(warning.contains("already be deleted"));
+    assert!(warning.contains("review"));
+    assert!(!work.join("api/output").exists());
+    assert!(deps.join("lib").is_dir());
+
+    let remainder = selection(&local_storage(&manager), 0, "test/api");
+    assert_ne!(original, remainder);
+    let stale = local_cleanup(&manager, json!([original]));
+    assert_eq!(stale["results"][0]["status"], "skipped");
+    assert!(deps.join("lib").is_dir());
+    let reviewed = local_cleanup(&manager, json!([remainder]));
+    assert_eq!(reviewed["results"][0]["status"], "deleted");
+    assert!(!work.join("api").exists());
+}
+
+#[test]
+fn unchanged_workspace_can_retry_after_permissions_are_fixed() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_temp, manager, _) = local_runner::fixture();
+    let work = storage_runner(&manager, 1, false).join("_work");
+    workspace(&work, "test/api", "api");
+    add_checkout(&work, "api/lib");
+    let checkout = work.join("api/lib");
+    fs::write(checkout.join("source"), "locked file").unwrap();
+    fs::set_permissions(&checkout, fs::Permissions::from_mode(0o500)).unwrap();
+    let selected = selection(&local_storage(&manager), 0, "test/api");
+    let result = local_cleanup(&manager, json!([selected]));
+    fs::set_permissions(&checkout, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result["results"][0]["status"], "failed");
+    assert!(checkout.join("source").exists());
+    assert!(work.join("api/api").is_dir());
+    let retry = local_cleanup(&manager, json!([selected]));
+    assert_eq!(retry["results"][0]["status"], "deleted");
+    assert!(!work.join("api").exists());
+}
+
+#[test]
+fn workspace_replaced_during_status_check_is_never_removed() {
+    let (_temp, manager, backend) = local_runner::fixture();
+    let work = storage_runner(&manager, 1, false).join("_work");
+    workspace(&work, "test/api", "original");
+    let selected = selection(&local_storage(&manager), 0, "test/api");
+    let path = work.clone();
+    backend.on_next_status(move || {
+        fs::rename(path.join("api"), path.join("saved"))?;
+        workspace(&path, "test/api", "replacement");
+        Ok(())
+    });
+    let result = local_cleanup(&manager, json!([selected]));
+    assert_eq!(result["results"][0]["status"], "skipped");
+    assert_eq!(
+        fs::read_to_string(work.join("api/api/source")).unwrap(),
+        "replacement"
+    );
+    assert_eq!(
+        fs::read_to_string(work.join("saved/api/source")).unwrap(),
+        "original"
+    );
+}

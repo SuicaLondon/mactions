@@ -151,6 +151,11 @@ impl Batch {
             );
             return Ok(false);
         };
+        // Check the runner before resolving the current entry. The process scan can
+        // take long enough for a different file to replace the selected one.
+        if !stopped(manager, &runner) {
+            return Ok(false);
+        }
         let mut parent = open_directory(&runner.path)?;
         let mut parts = path.iter();
         let Some(name) = parts.next_back().and_then(|part| part.to_str()) else {
@@ -163,12 +168,13 @@ impl Batch {
             parent = open_at(&parent, part, true)?;
         }
         // Re-identify the exact file through pinned directories immediately before unlink.
-        let file = open_at(&parent, name, false)?;
+        let Ok(file) = open_at(&parent, name, false) else {
+            return Ok(false);
+        };
         let Some(current) = item(runner.id, &path, &file.metadata()?) else {
             return Ok(false);
         };
-        if current.id != selected.id || current.kind != selected.kind || !stopped(manager, &runner)
-        {
+        if current.id != selected.id || current.kind != selected.kind {
             return Ok(false);
         }
         unlink_at(&parent, name, false)?;

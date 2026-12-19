@@ -3,7 +3,10 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
+type StatusCheck = Box<dyn FnOnce() -> Result<()> + Send>;
+
 pub(super) struct Fake {
+    check: Mutex<Option<StatusCheck>>,
     state: Mutex<&'static str>,
     watch: Mutex<Option<std::path::PathBuf>>,
 }
@@ -11,6 +14,7 @@ pub(super) struct Fake {
 pub(super) fn fixture() -> (tempfile::TempDir, Manager, Arc<Fake>) {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Fake {
+        check: Mutex::new(None),
         state: Mutex::new("stopped"),
         watch: Mutex::new(None),
     });
@@ -18,6 +22,9 @@ pub(super) fn fixture() -> (tempfile::TempDir, Manager, Arc<Fake>) {
     (dir, manager, fake)
 }
 impl Fake {
+    pub(super) fn on_next_status(&self, check: impl FnOnce() -> Result<()> + Send + 'static) {
+        *self.check.lock().unwrap() = Some(Box::new(check));
+    }
     pub(super) fn start_after_removal(&self, path: std::path::PathBuf) {
         *self.watch.lock().unwrap() = Some(path);
     }
@@ -51,6 +58,9 @@ impl Backend for Fake {
         unreachable!()
     }
     fn local_status(&self, _: &Runner) -> Result<String> {
+        if let Some(check) = self.check.lock().unwrap().take() {
+            check()?;
+        }
         if self
             .watch
             .lock()

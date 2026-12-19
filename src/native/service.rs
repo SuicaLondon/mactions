@@ -1,8 +1,5 @@
 //! Validate launchd service ownership and inspect runner process trees.
-use super::{
-    commands::{checked, run},
-    Native,
-};
+use super::{commands::run, Native};
 use crate::core::Runner;
 use anyhow::{ensure, Context, Result};
 use std::{collections::BTreeSet, fs, path::PathBuf, process::Command, time::Duration};
@@ -129,9 +126,8 @@ impl Native {
         r: &Runner,
         service_pid: Option<i32>,
     ) -> Result<Vec<(i32, String)>> {
-        let output = checked(
+        let output = process_snapshot(
             Command::new("/bin/ps").args(["-axo", "pid=,ppid=,lstart=,command="]),
-            10,
         )?;
         let mut all = Vec::new();
         for line in output.lines() {
@@ -172,6 +168,15 @@ impl Native {
     }
 }
 
+fn process_snapshot(command: &mut Command) -> Result<String> {
+    let output = run(command, None, Duration::from_secs(10))?;
+    ensure!(
+        output.ok && !output.truncated,
+        "Could not read the full process list. Check the runner on this Mac and retry."
+    );
+    Ok(output.text)
+}
+
 pub(super) fn service_pid(text: &str) -> Option<i32> {
     text.lines()
         .find_map(|line| {
@@ -180,4 +185,17 @@ pub(super) fn service_pid(text: &str) -> Option<i32> {
                 .and_then(|s| s.parse().ok())
         })
         .filter(|pid| *pid > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncated_process_list_cannot_establish_that_a_runner_stopped() {
+        let error =
+            process_snapshot(Command::new("/usr/bin/head").args(["-c", "3000000", "/dev/zero"]))
+                .unwrap_err();
+        assert!(error.to_string().contains("full process list"));
+    }
 }

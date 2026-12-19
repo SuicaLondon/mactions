@@ -76,6 +76,31 @@ fn select(runner: &serde_json::Value, name: &str) -> serde_json::Value {
 }
 
 #[test]
+fn cleanup_skips_an_incomplete_status_check_and_a_file_replaced_during_the_check() {
+    let (_temp, manager, backend) = local_runner::fixture();
+    let root = storage_runner(&manager, 1, false);
+    fs::create_dir_all(root.join("_diag")).unwrap();
+    let log = root.join("_diag/Runner_1.log");
+    fs::write(&log, "original").unwrap();
+    let inventory = local_storage(&manager);
+    let items = serde_json::json!([select(&inventory["runners"][0], "_diag/Runner_1.log")]);
+    backend.on_next_status(|| anyhow::bail!("Incomplete process list"));
+    let result = super::local_cleanup(&manager, items.clone());
+    assert_eq!(result["results"][0]["status"], "skipped");
+    assert_eq!(fs::read_to_string(&log).unwrap(), "original");
+
+    let path = log.clone();
+    backend.on_next_status(move || {
+        fs::rename(&path, root.join("saved.log"))?;
+        fs::write(path, "replacement")?;
+        Ok(())
+    });
+    let result = super::local_cleanup(&manager, items);
+    assert_eq!(result["results"][0]["status"], "skipped");
+    assert_eq!(fs::read_to_string(log).unwrap(), "replacement");
+}
+
+#[test]
 fn runner_files_cleanup_rechecks_files_and_stopped_state_and_preserves_other_data() {
     let (_temp, manager, backend) = local_runner::fixture();
     let first = storage_runner(&manager, 1, false);

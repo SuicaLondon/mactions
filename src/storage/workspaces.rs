@@ -1,4 +1,5 @@
 //! Match project directories to the runner's pipeline records, independently of registration.
+use super::Removal;
 use crate::{
     core::{Manager, Runner, Target},
     local_files::{open_at, open_directory, unlink_at},
@@ -192,37 +193,68 @@ fn identity(runner: &Runner, repository: &str, meta: &fs::Metadata) -> String {
     format!("{}:{:x}", runner.id, Sha256::digest(signature))
 }
 
-pub(super) fn remove(manager: &Manager, id: &str) -> anyhow::Result<bool> {
+pub(super) fn remove(manager: &Manager, id: &str) -> anyhow::Result<Removal> {
     let Some(runner) = super::selected_runner(manager, id)? else {
-        return Ok(false);
+        return Ok(Removal::Skipped);
     };
+    if !super::stopped(manager, &runner) {
+        return Ok(Removal::Skipped);
+    }
     let Some(project) = inventory(&runner)?
         .into_values()
         .find(|item| item.id.as_deref() == Some(id))
     else {
-        return Ok(false);
+        return Ok(Removal::Skipped);
     };
     let Some(repository) = project.repository else {
-        return Ok(false);
+        return Ok(Removal::Skipped);
     };
     let work = open_at(&open_directory(&runner.path)?, "_work", true)?;
     let root = open_at(&work, &project.directory, true)?;
     let meta = root.metadata()?;
-    if identity(&runner, &repository, &meta) != id
-        || meta.dev() != manager.root.metadata()?.dev()
-        || !super::stopped(manager, &runner)
-    {
-        return Ok(false);
+    if identity(&runner, &repository, &meta) != id || meta.dev() != manager.root.metadata()?.dev() {
+        return Ok(Removal::Skipped);
     }
     let path = runner.path.join("_work").join(&project.directory);
-    remove_contents(&root, &path, meta.dev(), 0)?;
-    unlink_at(&work, &project.directory, true)?;
-    Ok(true)
+    // Keep every mapped checkout in place until all files have been removed.
+    // A blocked file must not orphan a sibling checkout before the next inventory.
+    let result = remove_contents(&root, &path, meta.dev(), 0, false)
+        .and_then(|()| remove_contents(&root, &path, meta.dev(), 0, true))
+        .and_then(|()| unlink_directory(&work, &project.directory, &meta));
+    if result.is_err() {
+        // Removing a top-level entry changes the identity used for confirmation.
+        // Only offer a direct retry if the same reviewed workspace still qualifies.
+        if inventory(&runner).is_ok_and(|projects| {
+            projects
+                .get(&project.directory)
+                .and_then(|p| p.id.as_deref())
+                == Some(id)
+        }) {
+            anyhow::bail!("Workspace cleanup stopped. Some files may already be deleted. Check permissions and retry.");
+        }
+        return Ok(Removal::InterruptedWorkspace);
+    }
+    Ok(Removal::Deleted)
+}
+
+fn unlink_directory(parent: &File, name: &str, expected: &fs::Metadata) -> anyhow::Result<()> {
+    let current = open_at(parent, name, true)?.metadata()?;
+    anyhow::ensure!(
+        current.dev() == expected.dev() && current.ino() == expected.ino(),
+        "Workspace directory changed"
+    );
+    unlink_at(parent, name, true)
 }
 
 // Only use paths to discover names. All writes are relative to pinned directories,
 // and a symlink within a checkout is unlinked without opening its target.
-fn remove_contents(parent: &File, path: &Path, device: u64, depth: usize) -> anyhow::Result<()> {
+fn remove_contents(
+    parent: &File,
+    path: &Path,
+    device: u64,
+    depth: usize,
+    directories: bool,
+) -> anyhow::Result<()> {
     anyhow::ensure!(depth < 128, "Workspace nesting exceeds the scan limit");
     for entry in fs::read_dir(path)? {
         let entry = entry?;
@@ -233,13 +265,15 @@ fn remove_contents(parent: &File, path: &Path, device: u64, depth: usize) -> any
         let directory = entry.file_type()?.is_dir();
         if directory {
             let child = open_at(parent, &name, true)?;
-            anyhow::ensure!(
-                child.metadata()?.dev() == device,
-                "Workspace contains another volume"
-            );
-            remove_contents(&child, &entry.path(), device, depth + 1)?;
+            let meta = child.metadata()?;
+            anyhow::ensure!(meta.dev() == device, "Workspace contains another volume");
+            remove_contents(&child, &entry.path(), device, depth + 1, directories)?;
+            if directories {
+                unlink_directory(parent, &name, &meta)?;
+            }
+        } else if !directories {
+            unlink_at(parent, &name, false)?;
         }
-        unlink_at(parent, &name, directory)?;
     }
     Ok(())
 }
