@@ -15,7 +15,7 @@ import { RunnerQueryAlert } from './RunnerQueryAlert';
 
 export function AppStatus() {
   const cleanup = useCleanupNotice();
-  const [dismissed, dismissCleanup] = useState<number>();
+  const [dismissed, setDismissed] = useState<number>();
   const loading = useRunnersLoading();
   const error = useRunnersError();
   const refresh = useRunnersRefresh();
@@ -43,7 +43,7 @@ export function AppStatus() {
       >
         {!!error && <RunnerQueryAlert message={error} onRetry={refresh} />}
         {cleanup && dismissed !== cleanup.id && (
-          <OperationToast cleanup notice={cleanup} onDismiss={dismissCleanup} />
+          <OperationToast cleanup notice={cleanup} onDismiss={setDismissed} />
         )}
         <OperationToast notice={notice} onDismiss={dismissNotice} />
       </div>

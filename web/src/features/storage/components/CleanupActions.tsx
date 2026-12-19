@@ -55,8 +55,19 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
         </button>
       </div>
       {outcomes.length > 0 && (
-        <section aria-label="Cleanup results" aria-live="polite">
-          <h3 className="mb-2 text-sm font-semibold">Cleanup results</h3>
+        <section aria-label="Cleanup results" aria-live="polite" className="pb-24">
+          <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="m-0 text-sm font-semibold">Cleanup results</h3>
+            {failed.length > 0 && (
+              <button
+                className="scroll-mb-24"
+                type="button"
+                onClick={() => setReview({ items: failed, retry: true })}
+              >
+                Retry failed
+              </button>
+            )}
+          </header>
           <ul className="m-0 max-h-64 list-none overflow-y-auto p-0">
             {outcomes.map((item) => (
               <li key={cleanupKey(item)} className="flex flex-wrap gap-2 border-b border-line py-2">
@@ -66,15 +77,6 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
               </li>
             ))}
           </ul>
-          {failed.length > 0 && (
-            <button
-              className="mt-2"
-              type="button"
-              onClick={() => setReview({ items: failed, retry: true })}
-            >
-              Retry failed
-            </button>
-          )}
         </section>
       )}
       {!!review && (
