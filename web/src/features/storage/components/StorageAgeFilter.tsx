@@ -13,6 +13,7 @@ export function StorageAgeFilter({ label, days, onChange }: StorageAgeFilterProp
     <label className="flex items-center gap-2 text-muted">
       {label}
       <select
+        className="max-md:min-h-10 pointer-coarse:min-h-10"
         aria-label={label}
         value={days}
         onChange={(event) => {

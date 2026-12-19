@@ -20,7 +20,7 @@ fn manager_health_identifies_the_exact_version_and_data_directory() {
         .with_method(Method::Get)
         .with_path("/api/manager/health")
         .into();
-    let (status, _, body) = route(&mut request, &manager, &Auth::default()).unwrap();
+    let (status, _, body) = route(&mut request, &manager, &Auth::default(), None).unwrap();
     let value: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(status, 200);
     assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
@@ -37,7 +37,7 @@ fn manager_settings_save_on_the_host_without_touching_runner_records() {
         .with_header(header("Content-Type", "application/json"))
         .with_header(header("X-Mactions", "1"))
         .into();
-    let (_, _, body) = route(&mut request, &manager, &Auth::default()).unwrap();
+    let (_, _, body) = route(&mut request, &manager, &Auth::default(), None).unwrap();
     let value: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(value["lan_access"], true);
     assert_eq!(value["managed"], false);
@@ -62,7 +62,7 @@ fn manager_update_and_settings_enforce_mutation_validation() {
             .with_header(header("Host", "localhost:8787"))
             .with_header(header("Origin", "https://unrelated.example"))
             .into();
-        assert!(route(&mut request, &manager, &Auth::default())
+        assert!(route(&mut request, &manager, &Auth::default(), None)
             .unwrap_err()
             .to_string()
             .contains("Cross-origin"));
@@ -76,7 +76,7 @@ fn manager_update_and_settings_enforce_mutation_validation() {
         .with_header(header("Content-Type", "application/json"))
         .with_header(header("X-Mactions", "1"))
         .into();
-    assert!(route(&mut request, &manager, &Auth::default())
+    assert!(route(&mut request, &manager, &Auth::default(), None)
         .unwrap_err()
         .to_string()
         .contains("lan_access boolean"));
@@ -92,7 +92,7 @@ fn unmanaged_browser_updates_fail_before_creating_an_update_process() {
         .with_header(header("Content-Type", "application/json"))
         .with_header(header("X-Mactions", "1"))
         .into();
-    assert!(route(&mut request, &manager, &Auth::default())
+    assert!(route(&mut request, &manager, &Auth::default(), None)
         .unwrap_err()
         .to_string()
         .contains("installation script or Homebrew"));
@@ -110,7 +110,7 @@ fn rejects_cross_origin_mutations_before_touching_runner_state() {
         .with_header(header("Host", "localhost:8787"))
         .with_header(header("Origin", "https://unrelated.example"))
         .into();
-    assert!(route(&mut request, &manager, &Auth::default())
+    assert!(route(&mut request, &manager, &Auth::default(), None)
         .unwrap_err()
         .to_string()
         .contains("Cross-origin"));
@@ -123,7 +123,7 @@ fn rejects_form_posts_and_unconfirmed_deletions() {
         .with_path("/api/runners")
         .with_body("{}")
         .into();
-    assert!(route(&mut form, &manager, &Auth::default())
+    assert!(route(&mut form, &manager, &Auth::default(), None)
         .unwrap_err()
         .to_string()
         .contains("X-Mactions"));
@@ -134,7 +134,7 @@ fn rejects_form_posts_and_unconfirmed_deletions() {
         .with_header(header("Content-Type", "application/json"))
         .with_header(header("X-Mactions", "1"))
         .into();
-    assert!(route(&mut deletion, &manager, &Auth::default())
+    assert!(route(&mut deletion, &manager, &Auth::default(), None)
         .unwrap_err()
         .to_string()
         .contains("confirmation"));
@@ -156,7 +156,7 @@ fn activity_scope_rejects_repository_outside_the_selected_organization() {
     ] {
         let mut request = TestRequest::new().with_method(Method::Get)
                 .with_path(&format!("/api/activity/{endpoint}?organization=example&repository=other%2Frepo&run_id=1&job_id=1&workflow_id=1&job_name=Build")).into();
-        assert!(route(&mut request, &manager, &Auth::default())
+        assert!(route(&mut request, &manager, &Auth::default(), None)
             .unwrap_err()
             .to_string()
             .contains("selected organization"));
@@ -168,7 +168,7 @@ fn local_storage(manager: &Manager) -> serde_json::Value {
         .with_method(Method::Get)
         .with_path("/api/storage/local")
         .into();
-    let (status, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    let (status, _, body) = route(&mut request, manager, &Auth::default(), None).unwrap();
     assert_eq!(status, 200);
     serde_json::from_str(&body).unwrap()
 }
@@ -309,7 +309,7 @@ fn local_cleanup(manager: &Manager, items: serde_json::Value) -> serde_json::Val
         .with_header(header("Origin", "http://127.0.0.1:8787"))
         .with_body(payload.to_string().leak())
         .into();
-    let (_, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    let (_, _, body) = route(&mut request, manager, &Auth::default(), Some(&access)).unwrap();
     serde_json::from_str(&body).unwrap()
 }
 
@@ -384,4 +384,25 @@ fn cleanup_skips_a_cache_replaced_by_a_link_after_preview() {
     let result = local_cleanup(&manager, json!([{"kind":"download","id":id}]));
     assert_eq!(result["results"][0]["status"], "skipped");
     assert!(other.join(name).exists());
+}
+
+#[test]
+fn local_storage_counts_manager_files_once_and_excludes_unrelated_data() {
+    use std::{fs, os::unix::fs::symlink};
+    let (_temp, manager) = manager();
+    let root = &manager.root;
+    fs::create_dir(root.join("manager-logs")).unwrap();
+    fs::write(root.join("manager-logs/stdout.log"), "manager").unwrap();
+    fs::write(root.join("update.log"), "update").unwrap();
+    fs::hard_link(
+        root.join("update.log"),
+        root.join("manager-logs/stderr.log"),
+    )
+    .unwrap();
+    fs::write(root.join("unrelated"), "private").unwrap();
+    symlink(root.join("unrelated"), root.join("manager.json")).unwrap();
+    let runner = storage_runner(&manager, 1, false);
+    fs::create_dir(&runner).unwrap();
+    let record_bytes = root.join("records/1.json").metadata().unwrap().len();
+    assert_eq!(local_storage(&manager)["manager"], record_bytes + 13);
 }

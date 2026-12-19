@@ -18,7 +18,7 @@ fn get(manager: &Manager, path: &str) -> Value {
         .with_method(Method::Get)
         .with_path(path)
         .into();
-    let (status, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    let (status, _, body) = route(&mut request, manager, &Auth::default(), None).unwrap();
     assert_eq!(status, 200, "{body}");
     serde_json::from_str(&body).unwrap()
 }
@@ -220,7 +220,7 @@ fn cleanup_request(payload: Value) -> TestRequest {
 fn cleanup(manager: &Manager, items: Value) -> Value {
     let access = storage_access::issue(&manager.root).unwrap();
     let mut request = cleanup_request(json!({"access":access,"confirm":true,"items":items})).into();
-    let (_, _, body) = route(&mut request, manager, &Auth::default()).unwrap();
+    let (_, _, body) = route(&mut request, manager, &Auth::default(), Some(&access)).unwrap();
     serde_json::from_str(&body).unwrap()
 }
 
@@ -297,7 +297,13 @@ fn github_cleanup_requires_a_confirmed_host_request_even_when_github_allows_writ
         confirmed().with_remote_addr("100.80.1.3:5131".parse().unwrap()),
         confirmed().with_header(header("X-Forwarded-For", "100.80.1.3")),
     ] {
-        assert!(route(&mut request.into(), &manager, &Auth::default()).is_err());
+        assert!(route(
+            &mut request.into(),
+            &manager,
+            &Auth::default(),
+            Some(&access)
+        )
+        .is_err());
     }
     assert!(received.try_recv().is_err());
 }

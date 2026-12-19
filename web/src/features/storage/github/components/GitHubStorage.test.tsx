@@ -249,3 +249,28 @@ it('filters only items strictly older than the selected age without changing inv
   await user.selectOptions(age, '0');
   expect(screen.getByText('release')).toBeVisible();
 });
+
+it('offers a failed summary retry and keeps readable usage on a later refresh failure', async () => {
+  let rejected = true;
+  serve((path) => {
+    if (path === '/api/storage/local') return response(local);
+    if (path === '/api/storage/github/repositories')
+      return response({ repositories: ['org/a'], messages: [] });
+    if (path.startsWith('/api/storage/github/usage?')) {
+      if (rejected) return response({ error: 'Request interrupted.' }, 500);
+      return response(usage);
+    }
+  });
+  mount();
+  await userEvent.click(await screen.findByRole('button', { name: 'Storage' }));
+  await userEvent.click(screen.getByRole('button', { name: 'GitHub' }));
+  const first = await screen.findByRole('alert');
+  expect(within(first).getByText('Request interrupted.')).toBeVisible();
+  rejected = false;
+  await userEvent.click(within(first).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Artifacts 2 KB')).toBeVisible();
+  rejected = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh GitHub storage' }));
+  expect(await screen.findByRole('button', { name: 'Update failed' })).toBeVisible();
+  expect(screen.getByText('Artifacts 2 KB')).toBeVisible();
+});

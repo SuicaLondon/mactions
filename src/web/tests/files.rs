@@ -162,3 +162,46 @@ fn runner_files_bound_the_list_keep_full_usage_and_skip_reenabled_runners() {
     assert_eq!(denied["results"][0]["status"], "skipped");
     assert_eq!(fs::read_dir(temp).unwrap().count(), 501);
 }
+
+#[test]
+fn an_unmanaged_start_between_removals_protects_the_remaining_files() {
+    let (_temp, manager, backend) = local_runner::fixture();
+    let root = storage_runner(&manager, 1, false);
+    fs::create_dir_all(root.join("_diag")).unwrap();
+    let first = root.join("_diag/Runner_1.log");
+    let second = root.join("_diag/Runner_2.log");
+    fs::write(&first, "first").unwrap();
+    fs::write(&second, "second").unwrap();
+    let inventory = local_storage(&manager);
+    let row = &inventory["runners"][0];
+    backend.start_after_removal(first.clone());
+    let result = super::local_cleanup(
+        &manager,
+        serde_json::json!([
+            select(row, "_diag/Runner_1.log"),
+            select(row, "_diag/Runner_2.log")
+        ]),
+    );
+    assert_eq!(result["results"][0]["status"], "deleted");
+    assert!(!first.exists());
+    assert_eq!(result["results"][1]["status"], "skipped");
+    assert!(second.exists());
+}
+
+#[test]
+fn unreadable_records_are_retryable_while_missing_ones_are_skipped() {
+    let (_temp, manager, _) = local_runner::fixture();
+    let root = storage_runner(&manager, 1, false);
+    fs::create_dir_all(root.join("_diag")).unwrap();
+    fs::write(root.join("_diag/Runner_1.log"), "first").unwrap();
+    let inventory = local_storage(&manager);
+    let items = serde_json::json!([select(&inventory["runners"][0], "_diag/Runner_1.log")]);
+    let record = manager.root.join("records/1.json");
+    fs::write(&record, "corrupt").unwrap();
+    let failed = super::local_cleanup(&manager, items.clone());
+    assert_eq!(failed["results"][0]["status"], "failed");
+    fs::remove_file(record).unwrap();
+    let missing = super::local_cleanup(&manager, items);
+    assert_eq!(missing["results"][0]["status"], "skipped");
+    assert!(root.join("_diag/Runner_1.log").exists());
+}

@@ -1,8 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { request } from '../../../shared/api/client';
+import { HttpError, request } from '../../../shared/api/client';
 import { storageAccess } from '../models/access';
+import { cleanupKey } from '../models/cleanup-key';
 import type { CleanupItem, CleanupResult } from '../types/cleanup';
+
+export const cleanupMutationKey = ['storage', 'cleanup'];
+
+const unknown = {
+  status: 'unknown',
+  message: 'Refresh to check what was deleted before selecting anything again.',
+} as const;
 
 async function cleanup(selected: CleanupItem[]) {
   // GitHub targets can also contain up to 201 characters of repository name.
@@ -24,12 +32,15 @@ async function cleanup(selected: CleanupItem[]) {
         confirm: true,
         items,
       });
-      results.push(...response.results);
+      const byId = new Map(response.results.map((result) => [cleanupKey(result), result]));
+      for (const item of items) results.push(byId.get(cleanupKey(item)) ?? { ...item, ...unknown });
     } catch (error) {
-      const message =
-        (error instanceof Error && error.message) ||
-        'Cleanup could not be verified. Refresh and try again.';
-      for (const item of items) results.push({ ...item, status: 'failed', message });
+      // A dropped response may hide successful deletes. Retry only explicit failures.
+      for (const item of items) {
+        if (error instanceof HttpError)
+          results.push({ ...item, status: 'failed', message: error.message });
+        else results.push({ ...item, ...unknown });
+      }
     }
   }
   return results;
@@ -38,6 +49,7 @@ async function cleanup(selected: CleanupItem[]) {
 export function useCleanup() {
   const client = useQueryClient();
   return useMutation({
+    mutationKey: cleanupMutationKey,
     mutationFn: cleanup,
     onSettled: (_, __, selected) => {
       const repositories = new Set(selected.map((item) => item.repository));

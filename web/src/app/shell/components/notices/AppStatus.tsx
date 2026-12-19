@@ -1,9 +1,12 @@
+import { useState } from 'react';
+
 import { GitHubConnection } from '../../../../features/github/components/connection/GitHubConnection';
 import { useConnection } from '../../../../features/github/hooks/use-connection';
 import { useRunnersError } from '../../../../features/runners/data/hooks/use-runners-error';
 import { useRunnersLoading } from '../../../../features/runners/data/hooks/use-runners-loading';
 import { useRunnersRefresh } from '../../../../features/runners/data/hooks/use-runners-refresh';
 import { useRunnerOperationStore } from '../../../../features/runners/data/stores/runner-operation-store';
+import { useCleanupNotice } from '../../../../features/storage/hooks/use-cleanup-notice';
 import { cn } from '../../../../shared/lib/cn';
 import { useRunnerWorkspaceStore } from '../../../runners/stores/runner-workspace-store';
 import { useWelcome } from '../../../setup/hooks/use-welcome';
@@ -11,6 +14,8 @@ import { OperationToast } from './OperationToast';
 import { RunnerQueryAlert } from './RunnerQueryAlert';
 
 export function AppStatus() {
+  const cleanup = useCleanupNotice();
+  const [dismissed, dismissCleanup] = useState<number>();
   const loading = useRunnersLoading();
   const error = useRunnersError();
   const refresh = useRunnersRefresh();
@@ -37,6 +42,9 @@ export function AppStatus() {
         )}
       >
         {!!error && <RunnerQueryAlert message={error} onRetry={refresh} />}
+        {cleanup && dismissed !== cleanup.id && (
+          <OperationToast cleanup notice={cleanup} onDismiss={dismissCleanup} />
+        )}
         <OperationToast notice={notice} onDismiss={dismissNotice} />
       </div>
     </>

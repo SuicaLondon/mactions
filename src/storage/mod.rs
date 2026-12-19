@@ -39,6 +39,41 @@ struct Scan {
 }
 
 impl Scan {
+    fn count_once(&mut self, meta: &fs::Metadata) -> bool {
+        meta.is_file() && (meta.nlink() == 1 || self.linked.insert(meta.ino()))
+    }
+
+    // Only the manager's own files and directories belong to this category.
+    fn manager_bytes(&mut self, root: &Path, incomplete: &mut bool) -> u64 {
+        let mut bytes = 0u64;
+        for name in [
+            "records",
+            "manager-logs",
+            "manager.lock",
+            "manager.json",
+            "update.lock",
+            "update.json",
+            "update.log",
+            "storage-access",
+        ] {
+            let path = root.join(name);
+            match path.symlink_metadata() {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                Ok(meta) if meta.dev() == self.device => {
+                    if meta.is_dir() && matches!(name, "records" | "manager-logs") {
+                        *incomplete |= !self.walk(&path, 0, &mut |_, file| {
+                            bytes = bytes.saturating_add(file.len())
+                        });
+                    } else if self.count_once(&meta) {
+                        bytes = bytes.saturating_add(meta.len());
+                    }
+                }
+                _ => *incomplete = true,
+            }
+        }
+        bytes
+    }
+
     // Keep walking siblings when files disappear or a directory can't be read.
     fn walk(
         &mut self,
@@ -63,11 +98,30 @@ impl Scan {
                 complete = false;
             } else if meta.is_dir() {
                 complete &= self.walk(&path, depth + 1, visit);
-            } else if meta.is_file() && (meta.nlink() == 1 || self.linked.insert(meta.ino())) {
+            } else if self.count_once(&meta) {
                 visit(&path, &meta);
             }
         }
         complete
+    }
+}
+
+fn selected_runner(manager: &Manager, id: &str) -> Result<Option<Runner>> {
+    let Some(runner_id) = id.split_once(':').and_then(|(id, _)| id.parse().ok()) else {
+        return Ok(None);
+    };
+    match manager.get(runner_id) {
+        Ok(runner) => Ok(Some(runner)),
+        Err(error)
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+        {
+            Ok(None)
+        }
+        Err(_) => {
+            anyhow::bail!("Could not read the runner record. Check the data directory and retry.")
+        }
     }
 }
 
@@ -135,7 +189,9 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         _ => true,
     };
+    let manager_bytes = scan.manager_bytes(&manager.root, &mut incomplete);
     Ok(json!({
+        "manager": manager_bytes,
         "volume": {
             "total": stats.total_space(),
             "available": stats.available_space(),

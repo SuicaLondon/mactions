@@ -3,17 +3,26 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
-pub(super) struct Fake(Mutex<&'static str>);
+pub(super) struct Fake {
+    state: Mutex<&'static str>,
+    watch: Mutex<Option<std::path::PathBuf>>,
+}
 
 pub(super) fn fixture() -> (tempfile::TempDir, Manager, Arc<Fake>) {
     let dir = tempfile::tempdir().unwrap();
-    let fake = Arc::new(Fake(Mutex::new("stopped")));
+    let fake = Arc::new(Fake {
+        state: Mutex::new("stopped"),
+        watch: Mutex::new(None),
+    });
     let manager = Manager::new(dir.path().into(), fake.clone()).unwrap();
     (dir, manager, fake)
 }
 impl Fake {
+    pub(super) fn start_after_removal(&self, path: std::path::PathBuf) {
+        *self.watch.lock().unwrap() = Some(path);
+    }
     pub(super) fn set_state(&self, state: &'static str) {
-        *self.0.lock().unwrap() = state;
+        *self.state.lock().unwrap() = state;
     }
 }
 impl Backend for Fake {
@@ -42,6 +51,15 @@ impl Backend for Fake {
         unreachable!()
     }
     fn local_status(&self, _: &Runner) -> Result<String> {
-        Ok(self.0.lock().unwrap().to_string())
+        if self
+            .watch
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|path| !path.exists())
+        {
+            return Ok("unmanaged_process".into());
+        }
+        Ok(self.state.lock().unwrap().to_string())
     }
 }

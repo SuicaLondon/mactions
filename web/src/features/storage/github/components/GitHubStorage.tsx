@@ -12,7 +12,7 @@ import { cleanupKey } from '../../models/cleanup-key';
 import type { CleanupItem } from '../../types/cleanup';
 import { useGitHubStorage } from '../hooks/use-github-storage';
 import type { GitHubSelection } from '../models/selection';
-import { combinedBytes, usageTotal } from '../models/usage';
+import { repositoryTotals } from '../models/usage';
 import { RepositoryUsageRow } from './RepositoryUsageRow';
 
 export function GitHubStorage({ scope }: { scope: Scope }) {
@@ -33,26 +33,15 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
   if (!data && error)
     return <ErrorState title="Could not list repositories" error={error} onRetry={refresh} />;
   const loading = repositories.isFetching || summaries.some((summary) => summary.isFetching);
-  const rows = summaries
-    .map(({ data: usage, error }, index) => ({ repository: names[index], usage, error }))
-    .filter(({ usage, error }) => !!usage || !!error)
-    .sort((a, b) => (combinedBytes(b.usage) ?? -1) - (combinedBytes(a.usage) ?? -1));
-  const artifacts = usageTotal(rows.map((row) => row.usage?.artifacts));
-  const caches = usageTotal(rows.map((row) => row.usage?.caches));
-  const limitErrors = new Set(rows.map((row) => row.usage?.limit_error).filter(Boolean));
-  const total = data?.repositories.length ?? 0;
-  const incomplete =
-    rows.length < total ||
-    !!data?.messages.length ||
-    !!error ||
-    rows.some((row) => !!row.error || !!row.usage?.messages.length);
+  const { rows, artifacts, caches, limitErrors, total, incomplete, refreshError } =
+    repositoryTotals(names, summaries, data, error);
   return (
     <section aria-label="GitHub storage" className="flex flex-col gap-4 text-xs">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-base font-semibold">GitHub Actions storage</h2>
         <UpdateFailedIndicator
           className="ml-auto max-md:order-last max-md:basis-full max-md:justify-end"
-          error={error}
+          error={refreshError}
           retrying={loading}
           onRetry={refresh}
         />
@@ -113,12 +102,13 @@ export function GitHubStorage({ scope }: { scope: Scope }) {
               </tr>
             </thead>
             <tbody className="max-md:block">
-              {rows.map(({ repository, usage, error }) => (
+              {rows.map(({ repository, usage, error, retry }) => (
                 <RepositoryUsageRow
                   key={repository}
                   repository={repository}
                   usage={usage}
                   error={error}
+                  onRetry={retry}
                   selection={selection}
                 />
               ))}

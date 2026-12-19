@@ -11,7 +11,7 @@ interface CleanupActionsProps {
   onComplete: () => void;
 }
 
-const labels = { deleted: 'Deleted', skipped: 'Skipped', failed: 'Failed' };
+const labels = { deleted: 'Deleted', skipped: 'Skipped', failed: 'Failed', unknown: 'Unknown' };
 
 export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
   const [review, setReview] = useState<{ items: CleanupItem[]; retry?: boolean }>();
@@ -29,12 +29,7 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
     if (!review || isPending) return;
     mutate(review.items, {
       onSuccess: (results) => {
-        const byId = new Map(results.map((result) => [cleanupKey(result), result]));
-        const updated = review.items.map((item): CleanupItem & CleanupResult => {
-          const result = byId.get(cleanupKey(item));
-          if (result) return { ...item, ...result };
-          return { ...item, status: 'failed', message: 'Missing cleanup result.' };
-        });
+        const updated = review.items.map((item, index) => ({ ...item, ...results[index] }));
         if (review.retry) {
           const previous = outcomes.filter((item) => item.status !== 'failed');
           setOutcomes([...previous, ...updated]);

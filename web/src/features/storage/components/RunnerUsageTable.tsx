@@ -68,7 +68,15 @@ export function RunnerUsageTable({ runners, selected, onSelect }: RunnerUsageTab
                   <ChevronIcon
                     className={cn('size-3.5 shrink-0', { 'rotate-90': expanded === runner.id })}
                   />
-                  <span className="truncate">{runner.name}</span>
+                  <span className="flex min-w-0 whitespace-nowrap">
+                    {runner.name.length <= 16 && runner.name}
+                    {runner.name.length > 16 && (
+                      <>
+                        <span className="truncate">{runner.name.slice(0, -8)}</span>
+                        <span className="shrink-0">{runner.name.slice(-8)}</span>
+                      </>
+                    )}
+                  </span>
                 </button>
                 {runner.incomplete && <span className="ml-2 text-danger">Incomplete</span>}
               </td>

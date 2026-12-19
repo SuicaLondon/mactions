@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { cn } from '../../../../shared/lib/cn';
+import { ErrorState } from '../../../../shared/ui/feedback/components/ErrorState';
 import { ChevronIcon } from '../../../../shared/ui/icons/ChevronIcon';
 import { formatBytes } from '../../models/usage';
 import type { GitHubSelection } from '../models/selection';
@@ -18,11 +19,13 @@ export function RepositoryUsageRow({
   usage,
   selection,
   error,
+  onRetry,
 }: {
   repository: string;
   usage?: RepositoryUsage;
   selection?: GitHubSelection;
   error: Error | null;
+  onRetry: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const limit = usage?.cache_limit;
@@ -44,7 +47,13 @@ export function RepositoryUsageRow({
             <ChevronIcon className={cn('size-3.5 text-muted', { 'rotate-90': expanded })} />
             <span>{repository}</span>
           </button>
-          {error && <span className="block font-normal text-danger">{error.message}</span>}
+          {error && !usage && (
+            <ErrorState
+              title={'Could not read storage in ' + repository}
+              error={error}
+              onRetry={onRetry}
+            />
+          )}
           {usage?.messages.map((message) => (
             <span key={message} className="block font-normal text-danger">
               {message}

@@ -14,7 +14,7 @@ fn only_a_confirmed_local_browser_with_the_current_key_can_clean_up() {
     let key = issue(root.path()).unwrap();
     let payload = json!({"access": key, "confirm": true});
     let allowed = |request: TestRequest, data: &Value| {
-        require_local(&request.into(), root.path(), data).is_ok()
+        require_local(&request.into(), Some(&key), data).is_ok()
     };
     assert!(allowed(request(), &payload));
     assert!(!allowed(request(), &json!({"confirm":true})));
@@ -32,8 +32,9 @@ fn only_a_confirmed_local_browser_with_the_current_key_can_clean_up() {
         ));
     }
     assert!(!allowed(TestRequest::new(), &payload));
-    issue(root.path()).unwrap();
-    assert!(!allowed(request(), &payload));
+    let rotated = issue(root.path()).unwrap();
+    assert!(require_local(&request().into(), Some(&rotated), &payload).is_err());
+    assert!(require_local(&request().into(), None, &payload).is_err());
 }
 
 #[test]
@@ -65,12 +66,20 @@ fn the_http_server_allows_only_confirmed_cleanup_from_the_launched_dashboard() {
     thread::scope(|scope| {
         scope.spawn(|| {
             let auth = Auth::default();
-            for _ in 0..5 {
+            // First serve without a key, even though a launch file is still on disk.
+            for storage_key in [
+                None,
+                None,
+                Some(key.as_str()),
+                Some(&key),
+                Some(&key),
+                Some(&key),
+            ] {
                 let request = server
                     .recv_timeout(Duration::from_secs(6))
                     .unwrap()
                     .unwrap();
-                handle(request, &manager, &auth);
+                handle(request, &manager, &auth, storage_key);
             }
         });
         let listing = client
@@ -100,6 +109,7 @@ fn the_http_server_allows_only_confirmed_cleanup_from_the_launched_dashboard() {
                 .unwrap()
                 .status()
         };
+        assert!(cleanup(&key, true, false).is_client_error());
         assert!(cleanup("", true, false).is_client_error());
         assert!(cleanup(&key, false, false).is_client_error());
         assert!(cleanup(&key, true, true).is_client_error());

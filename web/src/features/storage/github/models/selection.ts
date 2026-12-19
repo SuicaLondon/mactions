@@ -12,8 +12,12 @@ export function cleanupItem(
   entry: StorageEntry,
 ): CleanupItem {
   let label = 'Artifact';
-  if (title === 'Caches') label = 'Cache';
+  let kind = 'artifact';
+  if (title === 'Caches') {
+    label = 'Cache';
+    kind = 'cache';
+  }
   let name = `${repository} · ${label} #${entry.id} · ${entry.name}`;
   if (entry.ref) name += ' · ' + entry.ref;
-  return { name, repository, kind: label.toLowerCase(), id: entry.id, bytes: entry.bytes };
+  return { name, repository, kind, id: entry.id, bytes: entry.bytes };
 }

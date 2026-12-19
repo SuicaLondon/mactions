@@ -190,3 +190,28 @@ fn conflicting_pipeline_paths_invalidate_old_selections() {
     assert_eq!(result["results"][0]["status"], "skipped");
     assert!(work.join("api/api/source").exists());
 }
+
+#[test]
+fn conflicting_workspace_or_checkout_claims_protect_reviewed_directories() {
+    for field in ["workspaceDirectory", "repositoryPath"] {
+        let (_temp, manager, _) = local_runner::fixture();
+        let work = storage_runner(&manager, 1, false).join("_work");
+        workspace(&work, "test/api", "api");
+        let selected = selection(&local_storage(&manager), 0, "test/api");
+        let other = work.join("_PipelineMapping/test/other");
+        fs::create_dir_all(&other).unwrap();
+        let mut record = json!({
+            "repositoryName":"test/other", "pipelineDirectory":"other",
+            "workspaceDirectory":"other/other", "repositories":{"test/other":{"repositoryPath":"other/other"}}
+        });
+        if field == "workspaceDirectory" {
+            record[field] = json!("API/api");
+        } else {
+            record["repositories"]["test/extra"] = json!({"repositoryPath":"api/shared"});
+        }
+        fs::write(other.join("PipelineFolder.json"), record.to_string()).unwrap();
+        let result = local_cleanup(&manager, json!([selected]));
+        assert_eq!(result["results"][0]["status"], "skipped");
+        assert!(work.join("api/api/source").exists());
+    }
+}

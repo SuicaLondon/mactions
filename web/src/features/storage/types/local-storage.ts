@@ -21,6 +21,7 @@ export interface RunnerUsage {
 export interface LocalUsage {
   volume: { total: number; available: number; used: number };
   downloads: number;
+  manager: number;
   archives: CleanupItem[];
   downloads_incomplete: boolean;
   runners: RunnerUsage[];

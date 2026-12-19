@@ -114,3 +114,19 @@ it('previews only selected archives, cancels safely and retries only failures af
   expect(screen.getByText('Archive changed.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull();
 });
+
+it('keeps unverifiable results out of retry even if the response was lost', async () => {
+  access.mockReturnValue('host-proof');
+  window.history.replaceState(null, '', '#/storage');
+  serve((path) => {
+    if (path === '/api/storage/local') return response(inventory);
+    if (path === '/api/storage/cleanup') throw new TypeError('Lost connection');
+  });
+  mount();
+  await userEvent.click(await screen.findByRole('checkbox', { name: archives[0].name }));
+  await userEvent.click(screen.getByRole('button', { name: 'Review cleanup' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+  expect(await screen.findByText('Unknown')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull();
+  expect(screen.getByRole('alert', { name: 'Storage cleanup needs attention' })).toBeVisible();
+});

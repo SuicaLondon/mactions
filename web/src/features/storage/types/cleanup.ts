@@ -11,6 +11,6 @@ export interface CleanupItem extends CleanupIdentity {
 }
 
 export interface CleanupResult extends CleanupIdentity {
-  status: 'deleted' | 'skipped' | 'failed';
+  status: 'deleted' | 'skipped' | 'failed' | 'unknown';
   message: string;
 }

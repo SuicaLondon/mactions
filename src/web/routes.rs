@@ -14,6 +14,7 @@ pub(super) fn route(
     request: &mut Request,
     manager: &Manager,
     auth: &Auth,
+    storage_key: Option<&str>,
 ) -> Result<(u16, &'static str, String)> {
     let url = request.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
@@ -186,7 +187,7 @@ pub(super) fn route(
     ensure!(bytes.len() <= 16384, "Request body is too large");
     let payload: Value = serde_json::from_slice(&bytes)?;
     if path.starts_with("/api/storage/") {
-        super::storage_access::require_local(request, &manager.root, &payload)?;
+        super::storage_access::require_local(request, storage_key, &payload)?;
         let result = match path {
             "/api/storage/cleanup" => crate::storage::cleanup(manager, &payload["items"])?,
             "/api/storage/github/cleanup" => github::storage::cleanup(manager, &payload["items"])?,

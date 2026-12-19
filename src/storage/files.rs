@@ -1,7 +1,7 @@
 //! Temporary files and local runner diagnostics eligible for manual review.
 use super::{stopped, Scan, Selection};
 use crate::{
-    core::Manager,
+    core::{Manager, Runner},
     local_files::{open_at, open_directory, unlink_at},
 };
 use anyhow::Result;
@@ -82,43 +82,52 @@ impl Inventory {
 #[derive(Default)]
 pub(super) struct Batch {
     checked: HashSet<u64>,
+    incomplete: HashSet<u64>,
     paths: HashMap<String, PathBuf>,
 }
 
 impl Batch {
     // Resolve a runner's selected IDs once under the same operation guard as installation.
-    fn locate(&mut self, manager: &Manager, runner_id: u64, selection: &[Selection]) -> Result<()> {
-        let Ok(runner) = manager.get(runner_id) else {
-            return Ok(());
-        };
+    fn locate(
+        &mut self,
+        manager: &Manager,
+        runner: &Runner,
+        selection: &[Selection],
+    ) -> Result<()> {
+        let runner_id = runner.id;
         let wanted: HashSet<_> = selection.iter().map(|entry| entry.id.as_str()).collect();
         let mut scan = Scan {
             device: manager.root.metadata()?.dev(),
             linked: HashSet::new(),
         };
-        let mut found = HashMap::new();
+        let mut complete = true;
         for prefix in ["_work/_temp", "_diag", "logs"] {
             let mut dir = runner.path.clone();
             if !prefix.split('/').all(|component| {
                 dir.push(component);
-                dir.symlink_metadata()
-                    .is_ok_and(|meta| meta.is_dir() && meta.dev() == scan.device)
+                match dir.symlink_metadata() {
+                    Ok(meta) => meta.is_dir() && meta.dev() == scan.device,
+                    Err(error) => {
+                        complete &= error.kind() == std::io::ErrorKind::NotFound;
+                        false
+                    }
+                }
             }) {
                 continue;
             }
-            scan.walk(&dir, 0, &mut |path, meta| {
+            complete &= scan.walk(&dir, 0, &mut |path, meta| {
                 let Ok(relative) = path.strip_prefix(&runner.path) else {
                     return;
                 };
                 if let Some(candidate) = item(runner_id, relative, meta) {
                     if wanted.contains(candidate.id.as_str()) {
-                        found.insert(candidate.id, relative.to_owned());
+                        self.paths.insert(candidate.id, relative.to_owned());
                     }
                 }
             });
         }
-        if stopped(manager, &runner) {
-            self.paths.extend(found);
+        if !complete {
+            self.incomplete.insert(runner_id);
         }
         Ok(())
     }
@@ -129,20 +138,19 @@ impl Batch {
         selected: &Selection,
         selection: &[Selection],
     ) -> Result<bool> {
-        let Some(runner_id) = selected
-            .id
-            .split_once(':')
-            .and_then(|(id, _)| id.parse::<u64>().ok())
-        else {
+        let Some(runner) = super::selected_runner(manager, &selected.id)? else {
             return Ok(false);
         };
-        if self.checked.insert(runner_id) {
-            self.locate(manager, runner_id, selection)?;
+        if self.checked.insert(runner.id) {
+            self.locate(manager, &runner, selection)?;
         }
         let Some(path) = self.paths.remove(&selected.id) else {
+            anyhow::ensure!(
+                !self.incomplete.contains(&runner.id),
+                "Could not check all runner files. Check permissions and retry."
+            );
             return Ok(false);
         };
-        let runner = manager.get(runner_id)?;
         let mut parent = open_directory(&runner.path)?;
         let mut parts = path.iter();
         let Some(name) = parts.next_back().and_then(|part| part.to_str()) else {
@@ -156,10 +164,11 @@ impl Batch {
         }
         // Re-identify the exact file through pinned directories immediately before unlink.
         let file = open_at(&parent, name, false)?;
-        let Some(current) = item(runner_id, &path, &file.metadata()?) else {
+        let Some(current) = item(runner.id, &path, &file.metadata()?) else {
             return Ok(false);
         };
-        if current.id != selected.id || current.kind != selected.kind {
+        if current.id != selected.id || current.kind != selected.kind || !stopped(manager, &runner)
+        {
             return Ok(false);
         }
         unlink_at(&parent, name, false)?;

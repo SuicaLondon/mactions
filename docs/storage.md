@@ -8,19 +8,20 @@ Operators can see what takes up space, select individual items or groups, and re
 
 Show total, used, and available space on the Mac volume containing the [data directory](user-guide.md#data-and-recovery). Show the share used by mactions on a capacity bar. File sizes are logical byte counts. Actual reclaimed space can differ with sparse files or shared blocks. Count each file in one category and show the shared download cache once across all managed runners.
 
-| Resource             | Breakdown                           | Cleanup                                                                   |
-| -------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| Workspaces           | By managed runner and repository    | One repository or all project workspaces on a stopped runner              |
-| Temporary files      | By managed runner                   | Selected files on a stopped runner                                        |
-| Diagnostic logs      | By managed runner                   | Selected local logs on a stopped runner                                   |
-| Runner installations | By managed runner                   | View only                                                                 |
-| Download cache       | Shared runner installation archives | Completed archives when no runner download or installation is in progress |
+| Resource             | Breakdown                                      | Cleanup                                                                   |
+| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------- |
+| Workspaces           | By managed runner and repository               | One repository or all repository workspaces on a stopped runner           |
+| Temporary files      | By managed runner                              | Selected files on a stopped runner                                        |
+| Diagnostic logs      | By managed runner                              | Selected local logs on a stopped runner                                   |
+| Manager data         | Records, configuration, logs and service files | View only                                                                 |
+| Runner installations | By managed runner                              | View only                                                                 |
+| Download cache       | Shared runner installation archives            | Completed archives when no runner download or installation is in progress |
 
 Show usage for every managed runner, regardless of state. Immediately before cleanup, verify that each affected runner is **stopped**. Skip any runner whose state is idle, busy, transitioning, or uncertain. Storage never stops or restarts a runner. Shared archive cleanup is independent of runner state.
 
 Keep cleanup within the selected managed data. Identify repository workspaces before offering them for deletion. A runner's registration target alone cannot identify every repository it has served. Preserve runner configuration, credentials, and files outside the managed directories. Local diagnostic logs are distinct from [published job logs](activity-navigation.md#details-and-output).
 
-Expand a runner to check the projects identified by its pipeline mappings. Missing or conflicting mappings leave directories visible without a cleanup option. Removing a project deletes its whole pipeline directory, including nested checkouts. The temporary file and diagnostic log list shows up to 500 eligible files per runner. A partial list still includes the full measured category sizes. Refresh after cleanup to inspect more files.
+Expand a runner to check the repositories identified by its pipeline mappings. Missing or conflicting mappings leave directories visible without a cleanup option. Removing a workspace deletes its whole pipeline directory, including nested checkouts. The temporary file and diagnostic log list shows up to 500 eligible files per runner. A partial list still includes the full measured category sizes. Refresh after cleanup to inspect more files.
 
 ## GitHub
 
@@ -50,7 +51,7 @@ Operators using the dashboard on the host Mac can clean local files. Deleting Gi
 
 Run `mactions open` on the host to enable cleanup in the tab it opens. Opening an ordinary dashboard URL gives read-only Storage access. If the service restarts, open a new tab with `mactions open` to renew access.
 
-The server rotates an owner-only key in the Data Directory when it starts. The local launcher passes it in a URL fragment that the dashboard removes before navigation. The tab keeps the key in session storage when available. Treat the launch URL and key as private. The server checks the key, loopback connection, origin, forwarding headers, and confirmation on each deletion. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can proxy requests through localhost, so the connection address alone is insufficient. This restriction applies only to Storage. The [runner management controls](user-guide.md#manager-service-and-network-access) retain their existing access rules.
+The server rotates an owner-only key in the Data Directory when it starts. If the key cannot be written, both Storage views remain read-only until the service can restart successfully. The local launcher passes it in a URL fragment that the dashboard removes before navigation. The tab keeps the key in session storage when available. Treat the launch URL and key as private. The server checks the key, loopback connection, origin, forwarding headers, and confirmation on each deletion. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can proxy requests through localhost, so the connection address alone is insufficient. This restriction applies only to Storage. The [runner management controls](user-guide.md#manager-service-and-network-access) retain their existing access rules.
 
 ## Beyond v1
 

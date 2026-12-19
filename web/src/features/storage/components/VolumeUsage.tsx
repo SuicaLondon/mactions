@@ -2,8 +2,8 @@ import { formatBytes, runnerBytes } from '../models/usage';
 import type { LocalUsage } from '../types/local-storage';
 
 export function VolumeUsage({ usage }: { usage: LocalUsage }) {
-  const { volume, runners, downloads } = usage;
-  const managed = runners.reduce((sum, runner) => sum + runnerBytes(runner), downloads);
+  const { volume, runners, downloads, manager = 0 } = usage;
+  const managed = runners.reduce((sum, runner) => sum + runnerBytes(runner), downloads + manager);
   const managedText = formatBytes(managed);
   const total = Math.max(1, volume.total);
   const share = Math.min(managed / total, 1);
@@ -34,6 +34,7 @@ export function VolumeUsage({ usage }: { usage: LocalUsage }) {
           <span className="size-2 rounded-xs bg-accent-fill" />
           mactions <strong className="font-medium text-foreground">{managedText}</strong>
         </span>
+        {manager > 0 && <span>Manager data {formatBytes(manager)}</span>}
         <span>{formatBytes(volume.available)} available</span>
       </div>
     </section>

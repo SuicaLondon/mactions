@@ -96,10 +96,20 @@ fn claims(work: &Path, parent: &File) -> anyhow::Result<HashMap<String, Option<S
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("Invalid repository"))?;
             let record = mapping(&owner, &repo).unwrap_or_default();
-            // A conflicting record also disqualifies the other directory it claims.
-            if let Some(other) = record["pipelineDirectory"].as_str() {
-                if other != repo {
-                    owners.insert(other.to_ascii_lowercase(), None);
+            // Every referenced checkout must stay inside its own pipeline. A malformed
+            // record also disqualifies any other workspace it points at.
+            let mut protect = |path: &Value| {
+                if let Some(root) = path.as_str().and_then(|s| s.split('/').next()) {
+                    if !root.eq_ignore_ascii_case(&repo) {
+                        owners.insert(root.to_ascii_lowercase(), None);
+                    }
+                }
+            };
+            protect(&record["pipelineDirectory"]);
+            protect(&record["workspaceDirectory"]);
+            if let Some(repositories) = record["repositories"].as_object() {
+                for checkout in repositories.values() {
+                    protect(&checkout["repositoryPath"]);
                 }
             }
             // Repositories from different owners can share a pipeline directory.
@@ -183,13 +193,7 @@ fn identity(runner: &Runner, repository: &str, meta: &fs::Metadata) -> String {
 }
 
 pub(super) fn remove(manager: &Manager, id: &str) -> anyhow::Result<bool> {
-    let Some(runner_id) = id
-        .split_once(':')
-        .and_then(|(runner, _)| runner.parse().ok())
-    else {
-        return Ok(false);
-    };
-    let Ok(runner) = manager.get(runner_id) else {
+    let Some(runner) = super::selected_runner(manager, id)? else {
         return Ok(false);
     };
     let Some(project) = inventory(&runner)?

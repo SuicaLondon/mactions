@@ -48,6 +48,7 @@ it('scans local storage on demand while disconnected and refreshes without hidin
     scan.release(
       response({
         ...empty,
+        manager: 700,
         downloads: 2000,
         runners: [
           {
@@ -66,10 +67,11 @@ it('scans local storage on demand while disconnected and refreshes without hidin
   const row = within(await screen.findByRole('row', { name: /Mac mini/ }));
   for (const size of ['1 KB', '5 KB', '500 B', '100 B', '6.6 KB'])
     expect(row.getByText(size)).toBeVisible();
+  expect(screen.getByText('Manager data 700 B')).toBeVisible();
   expect(screen.getByText('2 KB')).toBeVisible();
   expect(screen.getByRole('meter', { name: 'mactions disk usage' })).toHaveAttribute(
     'aria-valuenow',
-    '8600',
+    '9300',
   );
 });
 

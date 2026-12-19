@@ -1,8 +1,7 @@
 import { useState } from 'react';
 
 import { storageAccess } from '../models/access';
-import { formatBytes } from '../models/usage';
-import { workspaceItems } from '../models/workspaces';
+import { formatBytes, localSelection } from '../models/usage';
 import type { CleanupItem } from '../types/cleanup';
 import type { LocalUsage } from '../types/local-storage';
 import { CleanupActions } from './CleanupActions';
@@ -13,14 +12,7 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
   const [selected, setSelected] = useState(() => new Set<string>());
   const canClean = !!storageAccess();
   const { archives } = usage;
-  const files = usage.runners.flatMap((runner) =>
-    (runner.files ?? [])
-      .filter((file) => selected.has(file.id) && runner.stopped)
-      .map((file) => ({ ...file, name: `${runner.name} (#${runner.id}) · ${file.name}` })),
-  );
-  const otherItems = [...archives, ...usage.runners.flatMap(workspaceItems)];
-  const otherBytes = usage.downloads - archives.reduce((total, item) => total + item.bytes, 0);
-  const allSelected = archives.every((item) => selected.has(item.id));
+  const { items, otherBytes, allSelected } = localSelection(usage, selected);
   function select(items: CleanupItem[], checked: boolean) {
     const next = new Set(selected);
     for (const { id } of items) {
@@ -75,10 +67,7 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
       {otherBytes > 0 && (
         <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
       )}
-      <CleanupActions
-        selected={[...files, ...otherItems.filter((item) => selected.has(item.id))]}
-        onComplete={() => setSelected(new Set())}
-      />
+      <CleanupActions selected={items} onComplete={() => setSelected(new Set())} />
     </div>
   );
 }

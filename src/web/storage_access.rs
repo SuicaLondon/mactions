@@ -52,7 +52,11 @@ pub(crate) fn launch_url(root: &Path) -> String {
     url
 }
 
-pub(super) fn require_local(request: &Request, root: &Path, payload: &Value) -> Result<()> {
+pub(super) fn require_local(
+    request: &Request,
+    storage_key: Option<&str>,
+    payload: &Value,
+) -> Result<()> {
     ensure!(payload["confirm"] == true, "Deletion requires confirmation");
     let field = |name: &'static str| {
         request
@@ -81,7 +85,7 @@ pub(super) fn require_local(request: &Request, root: &Path, payload: &Value) -> 
             && field("Origin").is_some_and(|origin| origin == format!("http://{host}"))
             && payload["access"]
                 .as_str()
-                .is_some_and(|key| read_key(root).is_ok_and(|expected| key == expected)),
+                .is_some_and(|key| Some(key) == storage_key),
         "Cleanup requires local access. Run mactions open on the host Mac and try again."
     );
     Ok(())
