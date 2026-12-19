@@ -86,6 +86,22 @@ pub(super) struct Batch {
     paths: HashMap<String, PathBuf>,
 }
 
+fn open_selected(parent: &fs::File, name: &str, directory: bool) -> Result<Option<fs::File>> {
+    match open_at(parent, name, directory) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) => {
+            let code = error
+                .downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::raw_os_error);
+            // The entry disappeared, became a link or no longer has the expected parent.
+            if matches!(code, Some(libc::ENOENT | libc::ELOOP | libc::ENOTDIR)) {
+                return Ok(None);
+            }
+            Err(error.context("Could not verify the runner file. Check permissions and retry."))
+        }
+    }
+}
+
 impl Batch {
     // Resolve a runner's selected IDs once under the same operation guard as installation.
     fn locate(
@@ -165,10 +181,13 @@ impl Batch {
             let Some(part) = part.to_str() else {
                 return Ok(false);
             };
-            parent = open_at(&parent, part, true)?;
+            let Some(next) = open_selected(&parent, part, true)? else {
+                return Ok(false);
+            };
+            parent = next;
         }
         // Re-identify the exact file through pinned directories immediately before unlink.
-        let Ok(file) = open_at(&parent, name, false) else {
+        let Some(file) = open_selected(&parent, name, false)? else {
             return Ok(false);
         };
         let Some(current) = item(runner.id, &path, &file.metadata()?) else {
