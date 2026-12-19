@@ -45,12 +45,17 @@ it('excludes files exactly on each modification cutoff without changing selectio
   vi.setSystemTime(1775001600000);
   window.history.replaceState(null, '', '#/storage');
   serve((path) => {
-    if (path === '/api/storage/local') return response(usage);
+    if (path === '/api/storage/local')
+      return response({
+        ...usage,
+        runners: [{ ...runner, files: [...files].reverse(), files_truncated: true }],
+      });
   });
   mount();
   const user = userEvent.setup();
   const age = await screen.findByRole('combobox', { name: 'Last modified' });
   expect(age).toHaveValue('0');
+  expect(screen.getByText(/Showing the 4 oldest files/)).toBeVisible();
   expect(screen.getByText(formatDateTime(files[0].modified))).toBeVisible();
   expect(screen.getByText('500 B')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Review cleanup' })).toBeDisabled();
@@ -62,11 +67,15 @@ it('excludes files exactly on each modification cutoff without changing selectio
     ['90', 1],
   ] as const) {
     await user.selectOptions(age, days);
+    expect(screen.queryByText(/Partial list/)).toBeNull();
     expect(screen.getAllByRole('checkbox', { name: /Mac mini.*\// })).toHaveLength(count);
     expect(screen.queryByText(files[0].name)).toBeNull();
     expect(screen.getByText('1 selected')).toBeVisible();
   }
+  await user.click(screen.getByRole('checkbox', { name: /Select visible files/ }));
   await user.selectOptions(age, '0');
+  expect(screen.getByText('2 selected')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: /Mac mini.*_work\/_temp\/input/ })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: /Mac mini.*_work\/_temp\/out/ })).toBeChecked();
 });
 

@@ -167,7 +167,7 @@ pub(crate) fn local(manager: &Manager) -> Result<Value> {
             }
         }
         row["projects"] = json!(projects.into_values().collect::<Vec<_>>());
-        row["files"] = json!(files.items);
+        row["files"] = json!(files.items.into_sorted_vec());
         row["files_truncated"] = json!(files.truncated);
         row["incomplete"] = json!(!complete);
         runners.push(row);

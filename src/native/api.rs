@@ -1,5 +1,6 @@
 //! GitHub REST transport over one keep-alive HTTPS pool, authenticated with the CLI's token.
 use super::commands::run;
+use crate::core::ApiResponseError;
 use anyhow::{bail, Context, Result};
 use std::{
     path::Path,
@@ -122,16 +123,23 @@ impl Api {
             {
                 bail!("GitHub rate limit reached. Wait before refreshing.");
             }
-            bail!(failure_message(&Failure {
+            let message = failure_message(&Failure {
                 endpoint,
                 status,
                 needed_scopes: &needed_scopes,
                 granted_scopes: &granted_scopes,
                 sso,
                 body: &body,
-            }));
+            });
+            // A gateway can fail after GitHub has already applied the deletion.
+            if method == "DELETE" && response.status().is_server_error() {
+                bail!(ApiResponseError(message));
+            }
+            bail!(message);
         }
-        let body = text.context("GitHub returned invalid or oversized JSON")?;
+        let body = text.context(ApiResponseError(
+            "GitHub returned invalid or oversized JSON",
+        ))?;
         Ok(Reply { body, scopes })
     }
 
@@ -164,9 +172,9 @@ impl Api {
             // Send an explicit empty body; GitHub rejects bodyless POSTs without a length.
             None => self.agent.run(request.body(&[][..])?),
         };
-        result.context(
+        result.context(ApiResponseError(
             "GitHub request failed. Check connectivity, API rate limits, and authorization, then retry",
-        )
+        ))
     }
 
     /// Reads the token from GitHub CLI, which owns sign-in and keychain storage.

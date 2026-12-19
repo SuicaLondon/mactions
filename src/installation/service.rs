@@ -294,6 +294,9 @@ impl Service {
             state = "pending_login";
         }
         let mut response = self.response(installed, running, state)?;
+        if running {
+            response["process_id"] = row["pid"].clone();
+        }
         response["managed"] = json!(true);
         response["label"] = json!("homebrew.mxcl.mactions");
         response["current_process"] =
@@ -400,6 +403,7 @@ pub fn status(root: &Path) -> Result<Value> {
     if let Some(info) = service.info()? {
         if let Some(pid) = service_pid(&info) {
             let mut response = service.response(true, true, "running")?;
+            response["process_id"] = json!(pid);
             response["current_process"] = json!(pid == std::process::id());
             return Ok(response);
         }
@@ -568,12 +572,34 @@ pub fn remove(root: &Path) -> Result<Value> {
     service.response(false, false, "unmanaged")
 }
 
+fn wait_for_dashboard(url: &str, version: &str, root: &Path, pid: u32) -> Result<()> {
+    let begin = Instant::now();
+    while begin.elapsed() < Duration::from_secs(10) {
+        if healthy(url, version, root, pid)? {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    bail!("The dashboard did not become ready. Check port 8787 and run mactions service restart.")
+}
+
 pub fn open(root: &Path) -> Result<Value> {
     let mut response = status(root)?;
     if response["running"] != true {
         response = start(root)?;
     }
     ensure!(response["running"] == true, "The manager is installed for the next login. Log in to this Mac before opening its dashboard");
+    // launchd and Homebrew can report a PID before the listener is ready.
+    // A fresh non-Homebrew start has already waited for this health check.
+    if let Some(pid) = response["process_id"].as_u64() {
+        let version = executable_version(&Service::new(root)?.source.executable())?;
+        wait_for_dashboard(
+            "http://127.0.0.1:8787/api/manager/health",
+            &version,
+            root,
+            u32::try_from(pid)?,
+        )?;
+    }
     // Launcher diagnostics can echo the single-use URL.
     checked(Command::new("/usr/bin/open").arg(crate::web::launch_url(root)))
         .map_err(|_| anyhow::anyhow!("Could not open the dashboard. Run mactions open again."))?;
@@ -820,6 +846,29 @@ mod tests {
             );
             worker.join().unwrap();
         }
+    }
+
+    #[test]
+    fn dashboard_open_waits_for_the_expected_process_before_launch() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/manager/health", server.server_addr());
+        let worker = thread::spawn(move || {
+            for pid in [41, 42] {
+                let request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                let response =
+                    json!({"version":"0.2.0","data_dir":root,"process_id":pid}).to_string();
+                request
+                    .respond(tiny_http::Response::from_string(response))
+                    .unwrap();
+            }
+        });
+        wait_for_dashboard(&url, "0.2.0", directory.path(), 42).unwrap();
+        worker.join().unwrap();
     }
 
     #[test]

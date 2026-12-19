@@ -169,3 +169,16 @@ fn superseded_expired_and_concurrent_launches_cannot_reuse_a_ticket() {
         assert_ne!(first.join().unwrap(), second);
     });
 }
+
+#[test]
+fn an_exchange_cannot_consume_a_newer_concurrent_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let first = write_ticket(root).unwrap();
+    std::thread::scope(|scope| {
+        let exchange = scope.spawn(|| consume_ticket(root, &first).is_ok());
+        let second = write_ticket(root).unwrap();
+        exchange.join().unwrap();
+        consume_ticket(root, &second).unwrap();
+    });
+}

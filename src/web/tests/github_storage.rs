@@ -4,11 +4,15 @@ use serde_json::{json, Value};
 use std::{fs, os::unix::fs::PermissionsExt};
 
 fn github(handler: impl Fn(&Seen) -> Reply + Send + 'static) -> (tempfile::TempDir, Manager) {
+    github_at(&serve(handler))
+}
+
+fn github_at(base: &str) -> (tempfile::TempDir, Manager) {
     let temp = tempfile::tempdir().unwrap();
     let gh = temp.path().join("gh");
     fs::write(&gh, "#!/bin/sh\necho fake-token\n").unwrap();
     fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
-    let native = Native::with_api_base(temp.path().into(), gh, &serve(handler));
+    let native = Native::with_api_base(temp.path().into(), gh, base);
     let manager = Manager::new(temp.path().into(), Arc::new(native)).unwrap();
     (temp, manager)
 }
@@ -255,19 +259,61 @@ fn deletes_only_reviewed_github_items_by_exact_id_in_each_repository() {
 }
 
 #[test]
-fn one_permission_failure_does_not_stop_other_deletions_or_hide_a_missing_target() {
+fn losing_the_github_response_after_a_delete_leaves_the_outcome_unknown() {
+    use std::{
+        io::{BufRead, BufReader},
+        net::TcpListener,
+        thread,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (_root, manager) = github_at(&format!("http://{}", listener.local_addr().unwrap()));
+    let server = thread::spawn(move || {
+        let (connection, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(connection).lines();
+        assert_eq!(
+            lines.next().unwrap().unwrap(),
+            "DELETE /repos/org/a/actions/artifacts/7 HTTP/1.1"
+        );
+        // Read the entire request, then close the connection without a response.
+        assert!(lines.any(|line| line.unwrap().is_empty()));
+    });
+    let response = cleanup(
+        &manager,
+        json!([{"kind":"artifact","id":"7","repository":"org/a"}]),
+    );
+    let result = &response["results"][0];
+    assert_eq!(result["status"], "unknown");
+    assert!(result["message"].as_str().unwrap().contains("Refresh"));
+    server.join().unwrap();
+}
+
+#[test]
+fn an_unreadable_delete_response_does_not_make_the_item_retryable() {
+    let (_root, manager) = github(|_| Reply::status(200, "{"));
+    let response = cleanup(
+        &manager,
+        json!([{"kind":"cache","id":"7","repository":"org/a"}]),
+    );
+    assert_eq!(response["results"][0]["status"], "unknown");
+}
+
+#[test]
+fn cleanup_distinguishes_permission_failures_and_missing_targets_from_gateway_timeouts() {
     let (_root, manager) = github(|seen| match seen.path.as_str() {
         "/repos/org/a/actions/artifacts/7" => Reply::status(403, "Forbidden"),
         "/repos/org/a/actions/caches/7" => Reply::status(204, ""),
         "/repos/org/b/actions/caches/7" => Reply::status(404, "Not Found"),
-        _ => Reply::status(500, "unexpected request"),
+        "/repos/org/b/actions/artifacts/7" => Reply::status(504, "Gateway Timeout"),
+        _ => Reply::status(400, "unexpected request"),
     });
     let results = &cleanup(
         &manager,
         json!([
             {"kind":"artifact","id":"7","repository":"org/a"},
             {"kind":"cache","id":"7","repository":"org/a"},
-            {"kind":"cache","id":"7","repository":"org/b"}
+            {"kind":"cache","id":"7","repository":"org/b"},
+            {"kind":"artifact","id":"7","repository":"org/b"}
         ]),
     )["results"];
     for index in [0, 2] {
@@ -278,6 +324,8 @@ fn one_permission_failure_does_not_stop_other_deletions_or_hide_a_missing_target
             .contains("Actions write"));
     }
     assert_eq!(results[1]["status"], "deleted");
+    assert_eq!(results[3]["status"], "unknown");
+    assert!(results[3]["message"].as_str().unwrap().contains("Refresh"));
 }
 
 #[test]

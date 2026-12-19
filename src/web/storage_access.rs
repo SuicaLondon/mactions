@@ -34,7 +34,16 @@ pub(super) fn for_listener(root: &Path, address: Option<SocketAddr>) -> Option<S
     issue(root).ok()
 }
 
+// The ticket is replaced atomically each time the CLI opens a tab. Lock the
+// stable directory so an older exchange cannot remove a newer ticket.
+fn ticket_guard(root: &Path) -> Result<File> {
+    let directory = File::open(root)?;
+    directory.lock_exclusive()?;
+    Ok(directory)
+}
+
 pub(super) fn issue(root: &Path) -> Result<String> {
+    let _guard = ticket_guard(root)?;
     if let Err(error) = fs::remove_file(root.join(TICKET)) {
         if error.kind() != ErrorKind::NotFound {
             return Err(error.into());
@@ -47,6 +56,7 @@ fn write_ticket(root: &Path) -> Result<String> {
     let ticket = random_key()?;
     let mut file = tempfile::NamedTempFile::new_in(root)?;
     file.write_all(ticket.as_bytes())?;
+    let _guard = ticket_guard(root)?;
     file.persist(root.join(TICKET))?;
     Ok(ticket)
 }
@@ -61,13 +71,12 @@ pub(crate) fn launch_url(root: &Path) -> String {
 }
 
 fn consume_ticket(root: &Path, ticket: &str) -> Result<()> {
+    let _guard = ticket_guard(root)?;
     let path = root.join(TICKET);
     let mut file = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)?;
-    // A second worker may have opened the same file before the first removed it.
-    file.try_lock_exclusive()?;
     let meta = file.metadata()?;
     ensure!(
         meta.is_file()
