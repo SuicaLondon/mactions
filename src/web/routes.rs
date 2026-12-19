@@ -32,6 +32,16 @@ pub(super) fn route(
         }
         let result = match path {
             "/api/storage/local" => crate::storage::local(manager)?,
+            "/api/storage/github/repositories" => {
+                activity::storage_repositories(manager, &scope()?)?
+            }
+            "/api/storage/github/usage" => github::storage::usage(
+                manager,
+                scope()?
+                    .repository
+                    .as_deref()
+                    .context("Choose a repository")?,
+            ),
             "/api/runners" => manager.list(param("local") != Some("1"))?,
             "/api/github/connection" => github::connection(manager),
             "/api/github/auth" => auth.status(),
