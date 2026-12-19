@@ -212,6 +212,22 @@ struct Selection {
     id: String,
 }
 
+enum Removal {
+    Deleted,
+    Skipped,
+    InterruptedWorkspace,
+}
+
+impl From<bool> for Removal {
+    fn from(deleted: bool) -> Self {
+        if deleted {
+            Self::Deleted
+        } else {
+            Self::Skipped
+        }
+    }
+}
+
 pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
     let selection: Vec<Selection> = serde_json::from_value(items.clone())?;
     ensure!(!selection.is_empty(), "Select at least one item");
@@ -222,15 +238,19 @@ pub(crate) fn cleanup(manager: &Manager, items: &Value) -> Result<Value> {
         let result = match &guard {
             Err(error) => Err(anyhow::anyhow!(error.to_string())),
             Ok(_) => match item.kind.as_str() {
-                "download" => downloads::remove(&manager.root, &item.id),
-                "temporary" | "log" => files.remove(manager, item, &selection),
+                "download" => downloads::remove(&manager.root, &item.id).map(Removal::from),
+                "temporary" | "log" => files.remove(manager, item, &selection).map(Removal::from),
                 "workspace" => workspaces::remove(manager, &item.id),
-                _ => Ok(false),
+                _ => Ok(Removal::Skipped),
             },
         };
         let (status, message) = match result {
-            Ok(true) => ("deleted", String::new()),
-            Ok(false) => (
+            Ok(Removal::Deleted) => ("deleted", String::new()),
+            Ok(Removal::InterruptedWorkspace) => (
+                "skipped",
+                "Cleanup stopped. Some files may already be deleted. Check permissions and refresh. Select and review the remaining workspace again. If ownership is unclear, inspect it on this Mac.".to_owned(),
+            ),
+            Ok(Removal::Skipped) => (
                 "skipped",
                 "Item changed or is no longer eligible.".to_owned(),
             ),

@@ -34,10 +34,10 @@ pub(crate) fn open_at(parent: &File, name: &str, directory: bool) -> Result<File
         | if directory { libc::O_DIRECTORY } else { 0 };
     // SAFETY: parent stays open and name is a single null-terminated component.
     let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
-    ensure!(
-        fd >= 0,
-        "File is unavailable or is not a regular local file"
-    );
+    if fd < 0 {
+        return Err(anyhow::Error::from(std::io::Error::last_os_error())
+            .context("File is unavailable or is not a regular local file"));
+    }
     // SAFETY: openat returned a fresh descriptor that we now own.
     Ok(unsafe { File::from_raw_fd(fd) })
 }

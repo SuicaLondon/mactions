@@ -86,6 +86,22 @@ pub(super) struct Batch {
     paths: HashMap<String, PathBuf>,
 }
 
+fn open_selected(parent: &fs::File, name: &str, directory: bool) -> Result<Option<fs::File>> {
+    match open_at(parent, name, directory) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) => {
+            let code = error
+                .downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::raw_os_error);
+            // The entry disappeared, became a link or no longer has the expected parent.
+            if matches!(code, Some(libc::ENOENT | libc::ELOOP | libc::ENOTDIR)) {
+                return Ok(None);
+            }
+            Err(error.context("Could not verify the runner file. Check permissions and retry."))
+        }
+    }
+}
+
 impl Batch {
     // Resolve a runner's selected IDs once under the same operation guard as installation.
     fn locate(
@@ -151,6 +167,11 @@ impl Batch {
             );
             return Ok(false);
         };
+        // Check the runner before resolving the current entry. The process scan can
+        // take long enough for a different file to replace the selected one.
+        if !stopped(manager, &runner) {
+            return Ok(false);
+        }
         let mut parent = open_directory(&runner.path)?;
         let mut parts = path.iter();
         let Some(name) = parts.next_back().and_then(|part| part.to_str()) else {
@@ -160,15 +181,19 @@ impl Batch {
             let Some(part) = part.to_str() else {
                 return Ok(false);
             };
-            parent = open_at(&parent, part, true)?;
+            let Some(next) = open_selected(&parent, part, true)? else {
+                return Ok(false);
+            };
+            parent = next;
         }
         // Re-identify the exact file through pinned directories immediately before unlink.
-        let file = open_at(&parent, name, false)?;
+        let Some(file) = open_selected(&parent, name, false)? else {
+            return Ok(false);
+        };
         let Some(current) = item(runner.id, &path, &file.metadata()?) else {
             return Ok(false);
         };
-        if current.id != selected.id || current.kind != selected.kind || !stopped(manager, &runner)
-        {
+        if current.id != selected.id || current.kind != selected.kind {
             return Ok(false);
         }
         unlink_at(&parent, name, false)?;
