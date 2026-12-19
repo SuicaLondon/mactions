@@ -1,3 +1,6 @@
+mod files;
+mod local_runner;
+
 use super::*;
 use crate::native::Native;
 use tiny_http::TestRequest;

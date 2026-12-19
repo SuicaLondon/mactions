@@ -5,11 +5,17 @@ import { formatBytes } from '../models/usage';
 import type { CleanupItem } from '../types/cleanup';
 import type { LocalUsage } from '../types/local-storage';
 import { CleanupActions } from './CleanupActions';
+import { RunnerFiles } from './RunnerFiles';
 
-export function LocalCleanup({ usage }: { usage: LocalUsage }) {
+export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedAt: number }) {
   const [selected, setSelected] = useState(() => new Set<string>());
   const canClean = !!storageAccess();
   const { archives } = usage;
+  const files = usage.runners.flatMap((runner) =>
+    (runner.files ?? [])
+      .filter((file) => selected.has(file.id) && runner.stopped)
+      .map((file) => ({ ...file, name: `${runner.name} (#${runner.id}) · ${file.name}` })),
+  );
   const otherBytes = usage.downloads - archives.reduce((total, item) => total + item.bytes, 0);
   const allSelected = archives.every((item) => selected.has(item.id));
   function select(items: CleanupItem[], checked: boolean) {
@@ -23,6 +29,12 @@ export function LocalCleanup({ usage }: { usage: LocalUsage }) {
 
   return (
     <div>
+      <RunnerFiles
+        runners={usage.runners}
+        scannedAt={scannedAt}
+        selected={selected}
+        onSelect={select}
+      />
       <header className="flex items-center justify-between gap-3 border-b border-line py-2">
         <h3 className="m-0 text-sm font-semibold">Shared downloads</h3>
         {usage.downloads_incomplete && <span className="text-danger">Incomplete</span>}
@@ -57,7 +69,7 @@ export function LocalCleanup({ usage }: { usage: LocalUsage }) {
         <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
       )}
       <CleanupActions
-        selected={archives.filter((item) => selected.has(item.id))}
+        selected={[...files, ...archives.filter((item) => selected.has(item.id))]}
         onComplete={() => setSelected(new Set())}
       />
     </div>

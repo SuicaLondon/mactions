@@ -46,7 +46,7 @@ export function LocalStorage() {
             <h3 className="mb-2 text-sm font-semibold">Managed runners</h3>
             <RunnerUsageTable runners={data.runners} />
           </div>
-          <LocalCleanup usage={data} />
+          <LocalCleanup usage={data} scannedAt={dataUpdatedAt} />
           <p className="m-0 text-muted" role="status">
             {isFetching && 'Scanning… '}
             Last updated {formatDateTime(dataUpdatedAt)}

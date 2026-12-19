@@ -9,7 +9,7 @@ use std::{
 
 const TAIL_BYTES: u64 = 64 * 1024;
 
-fn allowed(name: &str) -> bool {
+pub(crate) fn allowed(name: &str) -> bool {
     if name == "logs/stdout.log" || name == "logs/stderr.log" {
         return true;
     }

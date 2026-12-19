@@ -1,6 +1,13 @@
 import type { CleanupItem } from './cleanup';
 
+export interface RunnerFile extends CleanupItem {
+  modified: number;
+}
+
 export interface RunnerUsage {
+  stopped?: boolean;
+  files?: RunnerFile[];
+  files_truncated?: boolean;
   id: number;
   name: string;
   installation: number;
