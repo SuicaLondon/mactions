@@ -262,3 +262,5 @@ fn local_storage_reports_partial_results_and_ignores_linked_directories() {
     assert_eq!(usage["downloads_incomplete"], true);
     assert!(!usage.to_string().contains("private"));
 }
+
+mod github_storage;
