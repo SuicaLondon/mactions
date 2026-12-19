@@ -158,3 +158,35 @@ fn skips_collisions_contradictory_checkout_paths_and_linked_checkouts() {
     workspace(&work, "other/api", "api");
     protected();
 }
+
+#[test]
+fn unrelated_mapping_files_do_not_hide_known_or_unknown_workspaces() {
+    let (_temp, manager, _backend) = local_runner::fixture();
+    let work = storage_runner(&manager, 1, false).join("_work");
+    workspace(&work, "test/api", "api");
+    fs::create_dir(work.join("empty")).unwrap();
+    fs::write(work.join("_PipelineMapping/.DS_Store"), "metadata").unwrap();
+    let inventory = local_storage(&manager);
+    assert_eq!(
+        inventory["runners"][0]["projects"][0]["repository"],
+        "test/api"
+    );
+    assert_eq!(inventory["runners"][0]["projects"][1]["directory"], "empty");
+}
+
+#[test]
+fn conflicting_pipeline_paths_invalidate_old_selections() {
+    let (_temp, manager, _) = local_runner::fixture();
+    let work = storage_runner(&manager, 1, false).join("_work");
+    workspace(&work, "test/api", "api");
+    let selected = selection(&local_storage(&manager), 0, "test/api");
+    let other = work.join("_PipelineMapping/test/other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("PipelineFolder.json"),json!({
+        "repositoryName":"test/other", "pipelineDirectory":"api",
+        "workspaceDirectory":"api/api","repositories":{"test/other":{"repositoryPath":"api/api"}}
+    }).to_string()).unwrap();
+    let result = local_cleanup(&manager, json!([selected]));
+    assert_eq!(result["results"][0]["status"], "skipped");
+    assert!(work.join("api/api/source").exists());
+}
