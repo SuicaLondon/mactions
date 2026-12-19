@@ -41,7 +41,7 @@ Use `npm run package`, `npm run smoke -- SERVICE_TEMPLATE PLIST_TEMPLATE`, or `n
 
 The manager uses GitHub's official [runner REST API](https://docs.github.com/en/rest/actions/self-hosted-runners) and the runner's `config.sh`/`svc.sh`. It supplements the official scripts with persistent `launchctl enable/disable`, process-exit verification, centralized log paths, and a 45-second launchd exit allowance for the official shutdown handler. Service identity comes from the generated plist, never a guessed organization prefix. A stopped service's exact plist is removed after deregistration because official uninstall also attempts to unload the already stopped service.
 
-Import/migration, pre-login startup, multi-user web authentication/roles, cache management, and guaranteed live workflow output remain in [product scope](product-scope.md) as later iterations.
+Import/migration, pre-login startup, multi-user web authentication/roles, third-party cache management, and guaranteed live workflow output remain in [product scope](product-scope.md) as later iterations.
 
 ## Installation and manager operations
 

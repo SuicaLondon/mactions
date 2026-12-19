@@ -52,7 +52,7 @@ Manage self-hosted GitHub Actions runners on macOS and inspect workflow activity
 - Support runner CRUD through a locally hosted web UI, started manually or by the owning account's login service.
 - Stopping the web service leaves running runners and their jobs running.
 - Default web access to the local Mac. Offer an explicit LAN access setting; saving restarts only the managed dashboard. Manual `serve --bind` overrides the saved setting for that process.
-- The first release assumes one operator, with no mactions login, shared access token, or roles. It has no web login or application-level access control. Anyone who can reach the web service has full runner-management permissions, using the host's GitHub authentication.
+- The first release assumes one operator, with no mactions login, shared access token, or roles. Anyone who can reach the web service has full runner-management permissions using the host's GitHub authentication. Storage cleanup additionally requires a local launch credential.
 - Prioritize low RAM overhead for the running web service, including any future workflow status and log watching. Standalone command-line operations are not the focus of this RAM optimization requirement.
 - Design for Macs with 8 GB of RAM. Prioritize low resident memory overhead for mactions when choosing the implementation, while keeping the first release simple.
 - Implement mactions in Rust, prioritizing low resident memory overhead. See [the language decision](adr/0001-use-rust.md).
@@ -73,13 +73,11 @@ Manage self-hosted GitHub Actions runners on macOS and inspect workflow activity
 - Support migration into the managed data directory. Consider pre-copying while the original runner is running, followed by a stopped final synchronization and service path cutover; the migration policy is not yet decided.
 - Import and migration are outside the first release.
 
-## Later: Cache Management
+## Storage
 
-- View cache locations and disk usage.
-- Preview and clean unused caches and runner workspace files.
-- Consider explicit configuration of compatible dependency and build cache sharing when needed.
-- Configure cache sharing scope and cleanup policies.
-- Avoid cleaning data that active jobs are using.
+- Add [Storage v1](storage.md) alongside Runners and Runs in the web dashboard. Deliver local disk usage and cleanup first, followed by GitHub Actions artifacts and caches.
+- Let operators inspect usage remotely. Limit manual cleanup in both views to the host Mac, with a preview and explicit confirmation.
+- Defer tool cache management, cache sharing, automated cleanup, GitHub Packages, container images, and authenticated remote cleanup.
 
 ## First: Scoped Workflow Visibility
 

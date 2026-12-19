@@ -49,7 +49,7 @@ For a manually extracted archive, keep `mactions` beside `libexec/gh` and run `.
 
 Commands return JSON and work without a running web server. **Add runner** also supports GitHub registration tokens when the host has no GitHub authorization. Local start, stop, restart, and diagnostic logs remain available without GitHub authentication.
 
-In the web UI, **Runners** shows managed and permitted external runners; **Runs** opens workflow dependencies, Jobs, Steps, and published output. **Job History** compares the same Job across executions. GitHub authorization and scope filters are shared by the host account.
+In the web UI, **Runners** shows managed and permitted external runners; **Runs** opens workflow dependencies, Jobs, Steps, and published output. **Job History** compares the same Job across executions. [**Storage**](docs/user-guide.md#storage) shows local disk usage and GitHub Actions artifacts and caches. Launch the dashboard with `mactions open` on the host Mac to enable cleanup. GitHub authorization and scope filters are shared by the host account.
 
 The default data directory is `~/.mactions`. Use `--data-dir PATH` consistently for CLI and web commands. Configured services contain absolute paths, so preserve that directory's location. See the [user guide](docs/user-guide.md) for authentication, permissions, lifecycle, recovery, logs, and all CLI examples.
 
