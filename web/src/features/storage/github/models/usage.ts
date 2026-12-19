@@ -31,12 +31,10 @@ export function repositoryTotals(
   const caches = usageTotal(rows.map((row) => row.usage?.caches));
   const limitErrors = new Set(rows.map((row) => row.usage?.limit_error).filter(Boolean));
   const total = data?.repositories.length ?? 0;
+  const scanFailed = !!data?.messages.length || rows.some((row) => !!row.usage?.messages.length);
   const incomplete =
-    rows.length < total ||
-    !!data?.messages.length ||
-    !!error ||
-    rows.some((row) => !!row.error || !!row.usage?.messages.length);
+    rows.length < total || scanFailed || !!error || rows.some((row) => !!row.error);
 
   const refreshError = error ?? rows.find((row) => row.usage && row.error)?.error ?? null;
-  return { rows, artifacts, caches, limitErrors, total, incomplete, refreshError };
+  return { rows, artifacts, caches, limitErrors, total, incomplete, scanFailed, refreshError };
 }

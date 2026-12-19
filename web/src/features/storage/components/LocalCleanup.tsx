@@ -67,7 +67,7 @@ export function LocalCleanup({ usage, scannedAt }: { usage: LocalUsage; scannedA
       {otherBytes > 0 && (
         <p className="text-muted">{formatBytes(otherBytes)} in other or incomplete downloads.</p>
       )}
-      <CleanupActions selected={items} onComplete={() => setSelected(new Set())} />
+      <CleanupActions selected={items} onConfirm={(items) => select(items, false)} />
     </div>
   );
 }

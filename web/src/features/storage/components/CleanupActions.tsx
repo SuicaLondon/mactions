@@ -1,22 +1,23 @@
 import { useState } from 'react';
 
+import type { Scope } from '../../actions/data/types/activity-types';
 import { useCleanup } from '../hooks/use-cleanup';
 import { storageAccess } from '../models/access';
 import { cleanupKey } from '../models/cleanup-key';
-import type { CleanupItem, CleanupResult } from '../types/cleanup';
+import type { CleanupItem, CleanupRequest } from '../types/cleanup';
 import { CleanupReview } from './CleanupReview';
 
 interface CleanupActionsProps {
   selected: CleanupItem[];
-  onComplete: () => void;
+  scope?: Scope;
+  onConfirm: (items: CleanupItem[]) => void;
 }
 
 const labels = { deleted: 'Deleted', skipped: 'Skipped', failed: 'Failed', unknown: 'Unknown' };
 
-export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
-  const [review, setReview] = useState<{ items: CleanupItem[]; retry?: boolean }>();
-  const [outcomes, setOutcomes] = useState<(CleanupItem & CleanupResult)[]>([]);
-  const { mutate, isPending } = useCleanup();
+export function CleanupActions({ selected, scope, onConfirm }: CleanupActionsProps) {
+  const [review, setReview] = useState<CleanupRequest>();
+  const { mutate, latest } = useCleanup(scope);
   if (!storageAccess())
     return (
       <p className="text-muted">
@@ -24,22 +25,16 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
       </p>
     );
 
+  const outcomes = latest?.data ?? latest?.variables?.previous ?? [];
   const failed = outcomes.filter((item) => item.status === 'failed');
+  const pending = latest?.status === 'pending';
+  let current = review;
+  if (pending) current = latest.variables;
   function confirm() {
-    if (!review || isPending) return;
-    mutate(review.items, {
-      onSuccess: (results) => {
-        const updated = review.items.map((item, index) => ({ ...item, ...results[index] }));
-        if (review.retry) {
-          const previous = outcomes.filter((item) => item.status !== 'failed');
-          setOutcomes([...previous, ...updated]);
-        } else {
-          setOutcomes(updated);
-          onComplete();
-        }
-        setReview(undefined);
-      },
-    });
+    if (!review || pending) return;
+    mutate(review);
+    onConfirm(review.items);
+    setReview(undefined);
   }
 
   return (
@@ -62,7 +57,12 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
               <button
                 className="scroll-mb-24"
                 type="button"
-                onClick={() => setReview({ items: failed, retry: true })}
+                onClick={() =>
+                  setReview({
+                    items: failed,
+                    previous: outcomes.filter((item) => item.status !== 'failed'),
+                  })
+                }
               >
                 Retry failed
               </button>
@@ -79,10 +79,10 @@ export function CleanupActions({ selected, onComplete }: CleanupActionsProps) {
           </ul>
         </section>
       )}
-      {!!review && (
+      {!!current && (
         <CleanupReview
-          items={review.items}
-          pending={isPending}
+          items={current.items}
+          pending={pending}
           onCancel={() => setReview(undefined)}
           onConfirm={confirm}
         />

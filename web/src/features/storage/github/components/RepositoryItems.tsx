@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { cn } from '../../../../shared/lib/cn';
 import { ErrorState } from '../../../../shared/ui/feedback/components/ErrorState';
 import { UpdateFailedIndicator } from '../../../../shared/ui/feedback/components/UpdateFailedIndicator';
 import { Skeleton } from '../../../../shared/ui/loading/components/Skeleton';
@@ -18,7 +19,8 @@ export function RepositoryItems({
   selection?: GitHubSelection;
 }) {
   const [days, setDays] = useState<StorageAge>(0);
-  const { data, error, isFetching, refetch, dataUpdatedAt } = useRepositoryItems(repository);
+  const { data, error, isFetching, fetchStatus, refetch, dataUpdatedAt } =
+    useRepositoryItems(repository);
   const retry = () => void refetch();
   if (!data && error)
     return (
@@ -33,21 +35,34 @@ export function RepositoryItems({
         <SkeletonLine className="mb-2 h-9.5 w-full" />
       </Skeleton>
     );
+  // A lost cleanup response requires a fresh list before selecting the item again.
+  const disabled = fetchStatus !== 'idle' || !!error;
   return (
     <section aria-label={'Items in ' + repository} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <StorageAgeFilter label="Item age" days={days} onChange={setDays} />
-        {isFetching && (
-          <span role="status" className="text-muted">
+        <div className="grid items-center justify-items-end">
+          <span
+            role="status"
+            className={cn('col-start-1 row-start-1 text-muted', {
+              invisible: !isFetching || !!error,
+            })}
+          >
             Refreshing items…
           </span>
-        )}
-        <UpdateFailedIndicator error={error} retrying={isFetching} onRetry={retry} />
+          <UpdateFailedIndicator
+            className="col-start-1 row-start-1"
+            error={error}
+            retrying={isFetching}
+            onRetry={retry}
+          />
+        </div>
       </div>
       <StorageItemList
         repository={repository}
         selection={selection}
-        title="Artifacts"
+        kind="artifact"
+        disabled={disabled}
         listing={data.artifacts}
         days={days}
         scannedAt={dataUpdatedAt}
@@ -55,11 +70,17 @@ export function RepositoryItems({
       <StorageItemList
         repository={repository}
         selection={selection}
-        title="Caches"
+        kind="cache"
+        disabled={disabled}
         listing={data.caches}
         days={days}
         scannedAt={dataUpdatedAt}
       />
+      {!!(data.artifacts.error || data.caches.error) && (
+        <button className="self-start" type="button" onClick={retry} disabled={isFetching}>
+          Refresh items
+        </button>
+      )}
     </section>
   );
 }
