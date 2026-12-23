@@ -26,18 +26,22 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           labels='["macos-15"]'
+          target='["self-hosted","macOS","ARM64"]'
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            target='["self-hosted","macOS","ARM64","mactions-signing"]'
+          fi
           if [[ "$TRUSTED" == true ]]; then
             if [[ -n "$GH_TOKEN" ]]; then
               if runners=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100"); then
-                if jq -es 'any(.[].runners[]; .status == "online" and .busy == false and
-                  (["self-hosted","macos","arm64"] - [.labels[].name | ascii_downcase] == []))' <<< "$runners" >/dev/null; then
-                  labels='["self-hosted","macOS","ARM64"]'
+                if jq -es --argjson target "$target" 'any(.[].runners[]; .status == "online" and .busy == false and
+                  (($target | map(ascii_downcase)) - [.labels[].name | ascii_downcase] == []))' <<< "$runners" >/dev/null; then
+                  labels="$target"
                 fi
               else
                 echo "::warning::Cannot read runner availability. Using GitHub-hosted macOS."
               fi
             elif [[ -n "$VERIFIED_SHA" && "$VERIFIED_SHA" == "$SOURCE_SHA" ]]; then
-              labels='["self-hosted","macOS","ARM64"]'
+              labels="$target"
             fi
           fi
           echo "Selected $labels"
