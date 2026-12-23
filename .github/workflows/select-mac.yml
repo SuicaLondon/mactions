@@ -27,13 +27,11 @@ jobs:
         run: |
           labels='["macos-15"]'
           target='["self-hosted","macOS","ARM64"]'
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            target='["self-hosted","macOS","ARM64","mactions-signing"]'
-          fi
           if [[ "$TRUSTED" == true ]]; then
             if [[ -n "$GH_TOKEN" ]]; then
               if runners=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100"); then
-                if jq -es --argjson target "$target" 'any(.[].runners[]; .status == "online" and .busy == false and
+                if jq -es --argjson target "$target" 'any(.[].runners[];
+                  (env.GITHUB_EVENT_NAME != "push" or .name == "mactions-2") and .status == "online" and .busy == false and
                   (($target | map(ascii_downcase)) - [.labels[].name | ascii_downcase] == []))' <<< "$runners" >/dev/null; then
                   labels="$target"
                 fi
