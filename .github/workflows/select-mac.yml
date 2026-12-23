@@ -1,0 +1,46 @@
+name: Select Mac
+
+on:
+  workflow_call:
+    secrets:
+      RUNNER_STATUS_TOKEN:
+        required: false
+    outputs:
+      labels:
+        value: ${{ jobs.select.outputs.labels }}
+
+permissions: {}
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      labels: ${{ steps.pick.outputs.labels }}
+    steps:
+      - id: pick
+        env:
+          TRUSTED: ${{ github.repository == 'SuicaLondon/mactions' && github.actor == github.repository_owner && (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner)) }}
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          VERIFIED_SHA: ${{ vars.VERIFIED_MAC_SHA }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          labels='["macos-15"]'
+          target='["self-hosted","macOS","ARM64"]'
+          if [[ "$TRUSTED" == true ]]; then
+            if [[ -n "$GH_TOKEN" ]]; then
+              if runners=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100"); then
+                if jq -es --argjson target "$target" 'any(.[].runners[];
+                  (env.GITHUB_EVENT_NAME != "push" or .name == "mactions-2") and .status == "online" and .busy == false and
+                  (($target | map(ascii_downcase)) - [.labels[].name | ascii_downcase] == []))' <<< "$runners" >/dev/null; then
+                  labels="$target"
+                fi
+              else
+                echo "::warning::Cannot read runner availability. Using GitHub-hosted macOS."
+              fi
+            elif [[ -n "$VERIFIED_SHA" && "$VERIFIED_SHA" == "$SOURCE_SHA" ]]; then
+              labels="$target"
+            fi
+          fi
+          echo "Selected $labels"
+          echo "labels=$labels" >> "$GITHUB_OUTPUT"

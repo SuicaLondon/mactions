@@ -14,11 +14,22 @@ env:
   HUSKY: '0'
 
 jobs:
+  mac:
+    uses: ./.github/workflows/select-mac.yml
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   check:
+    needs: mac
     name: Check (arm64)
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(needs.mac.outputs.labels) }}
     timeout-minutes: 30
     steps:
+      - name: Configure self-hosted tools
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,7 +42,7 @@ jobs:
       - name: Set up Rust
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
       - name: Install dependencies
         run: npm ci
       - name: Lint, build, and test
@@ -39,6 +50,10 @@ jobs:
       - name: Validate Homebrew source installation
         run: |
           set -euo pipefail
+          if [ -e "$(brew --cellar)/mactions" ]; then
+            echo "Preserving existing mactions installation"
+            exit 1
+          fi
           validation_dir="$RUNNER_TEMP/mactions-homebrew-source"
           validation_tap="suicalondon/mactions-validation-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           export HOMEBREW_CACHE="$validation_dir/cache"
@@ -64,7 +79,7 @@ jobs:
           # Remove only the image's legacy OpenSSL command link before dependency upgrades.
           brew_prefix="$(brew --prefix)"
           openssl_link="$brew_prefix/bin/openssl"
-          if [ -L "$openssl_link" ] && [ "$(readlink "$openssl_link")" = "$brew_prefix/opt/openssl@1.1/bin/openssl" ]; then
+          if [ "${{ runner.environment }}" = github-hosted ] && [ -L "$openssl_link" ] && [ "$(readlink "$openssl_link")" = "$brew_prefix/opt/openssl@1.1/bin/openssl" ]; then
             rm "$openssl_link"
           fi
           brew install --formula --yes --build-from-source --skip-link "$validation_tap/mactions"

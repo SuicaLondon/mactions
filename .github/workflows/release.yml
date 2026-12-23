@@ -15,11 +15,23 @@ env:
   HUSKY: '0'
 
 jobs:
+  mac:
+    uses: ./.github/workflows/select-mac.yml
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   build:
+    needs: mac
     name: Package (arm64)
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(needs.mac.outputs.labels) }}
     timeout-minutes: 45
     steps:
+      - name: Verify the self-hosted signing Mac
+        if: runner.environment == 'self-hosted'
+        run: |
+          test "$RUNNER_NAME" = mactions-2
+          echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,9 +57,11 @@ jobs:
       - name: Set up Rust
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
       - name: Install cargo-about
-        run: cargo install cargo-about --locked --version 0.9.2 --features cli
+        run: |
+          cargo install cargo-about --locked --version 0.9.2 --features cli --root "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - name: Install dependencies
         run: npm ci
       - name: Lint, build, and test
@@ -92,7 +106,9 @@ jobs:
             -t cert -f pkcs12 -k "$keychain" -T /usr/bin/codesign >/dev/null
           security set-key-partition-list -S apple-tool:,apple: -s \
             -k "$keychain_password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain"
+          if [ "${{ runner.environment }}" = github-hosted ]; then
+            security list-keychains -d user -s "$keychain"
+          fi
           identity="$(security find-identity -v -p codesigning "$keychain" | \
             awk -v team="$APPLE_TEAM_ID" 'index($0, "\"Developer ID Application: ") && index($0, "(" team ")\"") { print $2 }')"
           if [[ ! "$identity" =~ ^[A-Fa-f0-9]{40}$ ]]; then
