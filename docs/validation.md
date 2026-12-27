@@ -22,11 +22,11 @@ npm run test:homebrew
 cargo test installation::
 ```
 
-The installer check uses an isolated temporary HOME, locally generated archive/checksum fixtures, and fake manager commands. It covers installer flags, PATH/service command dispatch, archive integrity, unsafe archive paths/links, and conflicting installation ownership. It makes no real GitHub request and installs no real launchd service. The Homebrew checks validate compatibility manifests, final archive checksums, licensed source archives, generated formula behavior, and Ruby syntax; they do not install a tap or run `brew services`.
+The installer check uses an isolated temporary HOME, locally generated archive/checksum fixtures, and fake manager commands. It covers installer flags, PATH/service command dispatch, archive integrity, macOS compatibility, unsafe archive paths/links, and conflicting installation ownership. It makes no real GitHub request and installs no real launchd service. The Homebrew checks validate compatibility manifests, final archive checksums, licensed source archives, generated formula behavior, and Ruby syntax; they do not install a tap or run `brew services`.
 
 Rust installation tests cover local-default settings, owned service/source validation, stable-release and checksum parsing, archive safety, operation locks, persistent update status, activation, and rollback. Their service/activation fixtures do not establish successful real login, reboot, or network authorization. See the remaining native checks below.
 
-The [v0.1.0 release workflow](https://github.com/SuicaLondon/mactions/actions/runs/37150481955) completed signing/notarization and publishing successfully. Inspection of that arm64 archive found macOS 11.0 as the manager's deployment target and macOS 12.0 for bundled `gh 2.96.0`, making macOS 12 the full bundle's binary floor. That inspection is separate from running the application on macOS 12. Hosted CI checks macOS 15; the native acceptance checks below remain incomplete, and the separate tap still requires publication.
+The [v0.1.0 release workflow](https://github.com/SuicaLondon/mactions/actions/runs/37150481955) completed signing/notarization and publishing successfully. Inspection of that arm64 archive found macOS 11.0 as the manager's deployment target and macOS 12.0 for bundled `gh 2.96.0`. Bundles now include `gh 2.108.0`, built for macOS 13.0, making macOS 13 the full bundle's binary floor; packaging rejects executables that need more. These inspections are separate from running the application on macOS 13. Hosted CI checks macOS 15; the native acceptance checks below remain incomplete, and the separate tap still requires publication.
 
 For an optional real manager-service check, first package a local archive, then run:
 
@@ -67,7 +67,7 @@ Run `npm run --silent memory` to repeat the measurement. The harness samples res
 
 ## Remaining release validation
 
-- Complete real GitHub device authorization through SSH/LAN/Tailscale and verify organization SSO approval against an authorized test organization.
+- Complete real GitHub device authorization through SSH/LAN/Tailscale, confirm that the sign-in is renewed after it expires, and verify organization SSO approval against an authorized test organization.
 - Exercise real runner registration, interruption of an active job, GitHub's final job conclusion, and remote label changes.
 - Test the signed installer on a fresh Apple Silicon Mac without Rust, Node.js, Homebrew, or existing `gh`; verify PATH setup, first authorization, localhost access, and installation over SSH without a GUI login session.
 - Verify manager and enabled-runner startup across actual logout/login and reboot; confirm manually stopped runners remain stopped and no pre-login startup is promised.
@@ -76,5 +76,5 @@ Run `npm run --silent memory` to repeat the measurement. The harness samples res
 - Publish and test the separate Homebrew tap on a supported Mac: install, `brew test mactions`, service startup, upgrade, and manager-only uninstall.
 - Test installer reruns, corrupted/incompatible downloads, failed service startup, and uninstall; confirm runner services, data, and GitHub credentials survive.
 - Measure successful creation and a representative active multi-runner fleet on an 8 GB Mac.
-- Run installation, GitHub authorization, service lifecycle, and update tests on macOS 12–14; the stated minimum is not yet a completed native test matrix. Intel distribution is outside this release.
+- Run installation, GitHub authorization, service lifecycle, and update tests on macOS 13–14, and install an older release on macOS 12; the stated minimum is not yet a completed native test matrix. Intel distribution is outside this release.
 - Verify Gatekeeper for the signed/notarized release on a fresh Mac with an internet connection.
