@@ -83,6 +83,15 @@ impl Backend for Native {
             Some(index) => format!("/repos/{repository}/actions/jobs/{job_id}/steps/{index}/logs"),
             None => format!("/repos/{repository}/actions/jobs/{job_id}/logs"),
         };
+        // gh 2.97.0 and later refuse to print logs with terminal colors unless this flag is
+        // passed. Earlier releases, including the bundled 2.96.0, reject it as unknown.
+        let flag = "--allow-escape-sequences";
+        let known = run(
+            Command::new(&self.gh).args(["api", flag, "--help"]),
+            None,
+            Duration::from_secs(15),
+        )
+        .is_ok_and(|help| help.ok);
         let mut command = Command::new(&self.gh);
         command
             .args([
@@ -97,6 +106,7 @@ impl Backend for Native {
                 "X-GitHub-Api-Version: 2026-03-10",
                 &endpoint,
             ])
+            .args(known.then_some(flag))
             .env("GH_PROMPT_DISABLED", "1")
             .env("GH_PAGER", "cat")
             .env_remove("GH_DEBUG")
