@@ -1,5 +1,6 @@
 //! Native implementation of the runner lifecycle and GitHub backend contract.
 use super::{
+    api::STAND_IN_PORT,
     commands::{checked, run},
     github::download_log,
     service::service_pid,
@@ -147,14 +148,20 @@ impl Backend for Native {
             "x86_64" => "x64",
             _ => bail!("Unsupported Mac architecture"),
         };
-        let release = match self.api("GET", "/repos/actions/runner/releases/latest", None) {
-            Ok(release) => release,
-            Err(_) => {
-                // Public release metadata does not require a GitHub account.
-                let reply = self.api.public("/repos/actions/runner/releases/latest")?;
-                serde_json::from_str(&reply.body)
-                    .context("Invalid official runner release metadata")?
-            }
+        let signed_in = || self.api("GET", "/repos/actions/runner/releases/latest", None);
+        let public = || -> Result<Value> {
+            // Public release metadata does not require a GitHub account.
+            let reply = self.api.public("/repos/actions/runner/releases/latest")?;
+            serde_json::from_str(&reply.body).context("Invalid official runner release metadata")
+        };
+        let release = if !self.api.is_stand_in() {
+            signed_in().or_else(|_| public())?
+        } else if self.api.signed_out(&self.gh)? {
+            // A stand-in answers the public lookup whoever asks. So with one, GitHub CLI must
+            // be known to hold no sign-in, and any other failure ends creation.
+            public()?
+        } else {
+            signed_in()?
         };
         let version = release["tag_name"]
             .as_str()
@@ -191,6 +198,11 @@ impl Backend for Native {
         fs::create_dir_all(&cache)?;
         let archive = cache.join(&filename);
         if !archive.exists() || Self::checksum(&archive)? != digest {
+            // The download goes to GitHub itself, and a stand-in keeps every request on this Mac.
+            ensure!(
+                !self.api.is_stand_in(),
+                "{STAND_IN_PORT} is set, so mactions downloads no runner package from GitHub. Put {filename} in the downloads folder of the data directory, with the checksum that the release states, or unset the variable to use GitHub"
+            );
             let partial = archive.with_extension("partial");
             checked(
                 Command::new("/usr/bin/curl")

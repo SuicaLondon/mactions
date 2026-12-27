@@ -23,14 +23,18 @@ const AUTH_MISSING: &str =
     "GitHub authentication is missing or expired. Run `mactions auth login` on this Mac";
 /// A port on this Mac whose server stands in for GitHub in the native integration test. A port
 /// cannot name another host.
-const STAND_IN_PORT: &str = "MACTIONS_TEST_GITHUB_PORT";
+pub(super) const STAND_IN_PORT: &str = "MACTIONS_TEST_GITHUB_PORT";
 /// The only sign-in the transport sends to a stand-in, so the variable cannot disclose a real one.
 const FIXTURE_TOKEN: &str = "fixture-token";
+// How long GitHub CLI gets to tell a stand-in whether it is signed in.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(15);
 
 pub(super) struct Api {
     base: String,
     /// True when `base` is the stand-in rather than GitHub.
     stand_in: bool,
+    /// How long `signed_out` waits for GitHub CLI.
+    pub(super) sign_in_wait: Duration,
     agent: Agent,
     token: Mutex<Option<(String, Instant)>>,
 }
@@ -75,7 +79,7 @@ impl Api {
         Ok(Some(api))
     }
 
-    fn stand_in_on(port: &str) -> Result<Self> {
+    pub(super) fn stand_in_on(port: &str) -> Result<Self> {
         let port = port
             .parse::<u16>()
             .ok()
@@ -83,17 +87,19 @@ impl Api {
             .with_context(|| {
                 format!("{STAND_IN_PORT} must be a port number on this Mac. Unset it to use GitHub")
             })?;
-        let mut api = Self::with_proxy(format!("http://127.0.0.1:{port}"), None);
-        api.stand_in = true;
-        Ok(api)
+        Ok(Self::build(format!("http://127.0.0.1:{port}"), None, true))
     }
 
     fn with_proxy(base: impl Into<String>, proxy: Option<Proxy>) -> Self {
+        Self::build(base, proxy, false)
+    }
+
+    fn build(base: impl Into<String>, proxy: Option<Proxy>, stand_in: bool) -> Self {
         let tls = TlsConfig::builder()
             .provider(TlsProvider::NativeTls)
             .root_certs(RootCerts::PlatformVerifier)
             .build();
-        let agent = Agent::config_builder()
+        let mut config = Agent::config_builder()
             .http_status_as_error(false)
             .tls_config(tls)
             .proxy(proxy)
@@ -104,14 +110,45 @@ impl Api {
             .max_idle_connections_per_host(16)
             .max_idle_age(Duration::from_secs(60))
             .redirect_auth_headers(RedirectAuthHeaders::SameHost)
-            .user_agent(concat!("mactions/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
+            .user_agent(concat!("mactions/", env!("CARGO_PKG_VERSION")));
+        if stand_in {
+            // A redirect can name any host, and a stand-in is only ever one port on this Mac.
+            config = config.max_redirects(0);
+        }
+        let agent = config.build().into();
         Self {
             base: base.into(),
-            stand_in: false,
+            stand_in,
+            sign_in_wait: SIGN_IN_WAIT,
             agent,
             token: Mutex::new(None),
+        }
+    }
+
+    /// True when requests go to a stand-in on this Mac rather than to GitHub.
+    pub(super) fn is_stand_in(&self) -> bool {
+        self.stand_in
+    }
+
+    /// Asks GitHub CLI whether it holds no sign-in. Only a stand-in needs to know for certain,
+    /// because it would answer the release lookup that needs no sign-in after any failure.
+    pub(super) fn signed_out(&self, gh: &Path) -> Result<bool> {
+        let unknown = || {
+            format!("{STAND_IN_PORT} is set, so GitHub requests go to a test server on this Mac, and GitHub CLI did not say whether it is signed in. Unset it to use GitHub")
+        };
+        let mut command = Command::new(gh);
+        command
+            .args(["auth", "token", "--hostname", "github.com"])
+            .env("GH_PROMPT_DISABLED", "1");
+        let output = run(&mut command, None, self.sign_in_wait).with_context(unknown)?;
+        let token = output.text.trim();
+        // Signed out means that `gh auth token` exited with status 1, its answer when it holds no
+        // token. Signed in means status 0 and a token. A timeout, a signal, any other status and
+        // a success without a token leave the sign-in unknown.
+        match output.code {
+            Some(0) if !token.is_empty() && !token.contains(char::is_whitespace) => Ok(false),
+            Some(1) => Ok(true),
+            _ => bail!(unknown()),
         }
     }
 
@@ -224,9 +261,14 @@ impl Api {
             // Send an explicit empty body; GitHub rejects bodyless POSTs without a length.
             None => self.agent.run(request.body(&[][..])?),
         };
-        result.context(ApiResponseError(
+        let response = result.context(ApiResponseError(
             "GitHub request failed. Check connectivity, API rate limits, and authorization, then retry",
-        ))
+        ))?;
+        ensure!(
+            !(self.stand_in && response.status().is_redirection()),
+            "{STAND_IN_PORT} is set, so GitHub requests go to a test server on this Mac, and mactions follows no redirect away from it. Unset it to use GitHub"
+        );
+        Ok(response)
     }
 
     /// Reads the token from GitHub CLI, which owns sign-in and keychain storage.

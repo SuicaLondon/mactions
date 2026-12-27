@@ -168,6 +168,240 @@ fn the_runner_release_is_read_without_a_sign_in() {
     let error = native.prepare(&runner).unwrap_err().to_string();
     assert!(error.contains("unavailable for this Mac"));
 }
+
+/// A native adapter in the mode that `MACTIONS_TEST_GITHUB_PORT` selects. `gh` is the body of
+/// its GitHub CLI, and the list holds the sign-in of each request the stand-in received.
+fn stand_in_fixture(
+    gh: &str,
+    reply: impl Fn() -> Reply + Send + 'static,
+) -> (TempDir, Native, Arc<Mutex<Vec<String>>>) {
+    let root = TempDir::new().unwrap();
+    let cli = root.path().join("gh");
+    fs::write(&cli, format!("#!/bin/sh\n{gh}\n")).unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    let received = Arc::new(Mutex::new(vec![]));
+    let record = received.clone();
+    let base = serve(move |seen| {
+        record.lock().unwrap().push(seen.authorization.clone());
+        reply()
+    });
+    let mut native = Native::with_api_base(root.path().into(), cli, &base);
+    native.api = super::api::Api::stand_in_on(base.rsplit(':').next().unwrap()).unwrap();
+    (root, native, received)
+}
+
+/// A release that lists no package, so creation fails with "unavailable for this Mac" once
+/// the release has arrived.
+fn release_without_packages() -> Reply {
+    Reply::json(json!({"tag_name":"v2.999.0","assets":[]}))
+}
+
+/// What `mactions create --registration-token` reports when creation fails.
+fn token_creation_failure(root: &TempDir, native: Native) -> String {
+    let manager = crate::core::Manager::new(root.path().into(), Arc::new(native)).unwrap();
+    let request = crate::core::Create {
+        kind: "repo".into(),
+        target: "example/build".into(),
+        prefix: "fixture".into(),
+        labels: vec![],
+        registration_token: Some("fixture-registration-token".into()),
+    };
+    manager.create(request).unwrap_err().to_string()
+}
+
+#[test]
+fn a_stand_in_serves_the_runner_release_to_the_fixture_sign_in() {
+    let (root, native, received) = stand_in_fixture("echo fixture-token", release_without_packages);
+    let error = token_creation_failure(&root, native);
+    assert!(error.contains("unavailable for this Mac"), "{error}");
+    assert_eq!(*received.lock().unwrap(), ["token fixture-token"]);
+}
+
+#[test]
+fn a_stand_in_serves_the_runner_release_to_a_signed_out_user() {
+    let (root, native, received) = stand_in_fixture(
+        "echo 'no oauth token found' >&2; exit 1",
+        release_without_packages,
+    );
+    let error = token_creation_failure(&root, native);
+    assert!(error.contains("unavailable for this Mac"), "{error}");
+    assert_eq!(*received.lock().unwrap(), [""]);
+}
+
+#[test]
+fn another_sign_in_stops_creation_before_any_request_to_a_stand_in() {
+    let (root, native, received) =
+        stand_in_fixture("echo another-sign-in", release_without_packages);
+    let error = token_creation_failure(&root, native);
+    // Not even the release lookup that needs no sign-in.
+    assert_eq!(*received.lock().unwrap(), Vec::<String>::new());
+    assert!(error.contains("MACTIONS_TEST_GITHUB_PORT"), "{error}");
+    assert!(error.contains("Unset it to use GitHub"), "{error}");
+}
+
+#[test]
+fn a_stand_in_sends_nothing_where_its_redirect_points() {
+    let elsewhere = Arc::new(Mutex::new(vec![]));
+    let record = elsewhere.clone();
+    let target = serve(move |seen| {
+        record.lock().unwrap().push(seen.path.clone());
+        release_without_packages()
+    });
+    let (root, native, received) = stand_in_fixture("echo fixture-token", move || {
+        Reply::status(302, "").header("Location", &format!("{target}/elsewhere"))
+    });
+    let error = token_creation_failure(&root, native);
+    assert_eq!(*elsewhere.lock().unwrap(), Vec::<String>::new());
+    assert!(error.contains("MACTIONS_TEST_GITHUB_PORT"), "{error}");
+    assert!(error.contains("follows no redirect"), "{error}");
+    // No lookup without a sign-in follows, so the stand-in was asked once.
+    assert_eq!(*received.lock().unwrap(), ["token fixture-token"]);
+}
+
+#[test]
+fn a_stand_in_is_asked_nothing_while_github_cli_takes_too_long() {
+    let (root, mut native, received) = stand_in_fixture("exec sleep 30", release_without_packages);
+    native.api.sign_in_wait = std::time::Duration::from_millis(200);
+    let error = token_creation_failure(&root, native);
+    assert_eq!(*received.lock().unwrap(), Vec::<String>::new());
+    assert!(error.contains("MACTIONS_TEST_GITHUB_PORT"), "{error}");
+    assert!(
+        error.contains("did not say whether it is signed in"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_stand_in_is_asked_nothing_when_github_cli_cannot_start() {
+    let (root, native, received) = stand_in_fixture("echo fixture-token", release_without_packages);
+    fs::remove_file(&native.gh).unwrap();
+    let error = token_creation_failure(&root, native);
+    assert_eq!(*received.lock().unwrap(), Vec::<String>::new());
+    assert!(
+        error.contains("did not say whether it is signed in"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_stand_in_is_asked_nothing_when_github_cli_fails_unexpectedly() {
+    // Another exit status, a signal, a success without a token, and output that is no token.
+    for gh in ["exit 2", "kill -9 $$", "exit 0", "echo two words"] {
+        let (root, native, received) = stand_in_fixture(gh, release_without_packages);
+        let error = token_creation_failure(&root, native);
+        assert_eq!(*received.lock().unwrap(), Vec::<String>::new(), "{gh}");
+        assert!(
+            error.contains("did not say whether it is signed in"),
+            "{gh}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_stand_in_that_fails_is_not_asked_again_without_a_sign_in() {
+    // A 401 makes the transport reread the sign-in and ask once more with it.
+    for (status, asked) in [(401, 2), (500, 1)] {
+        let (root, native, received) =
+            stand_in_fixture("echo fixture-token", move || Reply::status(status, "{}"));
+        token_creation_failure(&root, native);
+        assert_eq!(
+            *received.lock().unwrap(),
+            vec!["token fixture-token"; asked],
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn github_itself_serves_the_runner_release_after_any_sign_in_failure() {
+    let (root, native) = api_fixture("exit 1", |seen| {
+        assert_eq!(seen.authorization, "");
+        release_without_packages()
+    });
+    fs::write(&native.gh, "#!/bin/sh\nexit 2\n").unwrap();
+    let error = token_creation_failure(&root, native);
+    assert!(error.contains("unavailable for this Mac"), "{error}");
+}
+
+/// The package that `prepare` looks for on this Mac, and a release that offers it with `digest`.
+fn release_with_package(digest: &str) -> (String, serde_json::Value) {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "x64",
+    };
+    let name = format!("actions-runner-osx-{arch}-2.999.0.tar.gz");
+    let url = format!("https://github.com/actions/runner/releases/download/v2.999.0/{name}");
+    let asset = json!({"name":name,"browser_download_url":url,"digest":format!("sha256:{digest}")});
+    (name, json!({"tag_name":"v2.999.0","assets":[asset]}))
+}
+
+#[test]
+fn a_stand_in_never_downloads_a_runner_package() {
+    // First no package in the downloads folder, then one that the release's checksum rejects.
+    for cached in [None, Some("another package")] {
+        let (name, release) = release_with_package(&"0".repeat(64));
+        let (root, native, received) =
+            stand_in_fixture("echo fixture-token", move || Reply::json(&release));
+        if let Some(contents) = cached {
+            fs::create_dir(root.path().join("downloads")).unwrap();
+            fs::write(root.path().join("downloads").join(&name), contents).unwrap();
+        }
+        let error = token_creation_failure(&root, native);
+        assert!(error.contains("MACTIONS_TEST_GITHUB_PORT"), "{error}");
+        assert!(error.contains("downloads no runner package"), "{error}");
+        assert!(
+            error.contains("unset the variable to use GitHub"),
+            "{error}"
+        );
+        assert_eq!(*received.lock().unwrap(), ["token fixture-token"]);
+    }
+}
+
+#[test]
+fn a_stand_in_unpacks_a_cached_runner_package() {
+    use sha2::{Digest, Sha256};
+    let package = TempDir::new().unwrap();
+    let config = package.path().join("config.sh");
+    fs::write(
+        &config,
+        "#!/bin/sh\necho 'the cached package ran'\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o755)).unwrap();
+    let archive = package.path().join("package.tar.gz");
+    checked(
+        Command::new("/usr/bin/tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(package.path())
+            .arg("config.sh"),
+        10,
+    )
+    .unwrap();
+    let digest = format!("{:x}", Sha256::digest(fs::read(&archive).unwrap()));
+    let (name, release) = release_with_package(&digest);
+    let (root, native, _received) =
+        stand_in_fixture("echo fixture-token", move || Reply::json(&release));
+    fs::create_dir(root.path().join("downloads")).unwrap();
+    fs::copy(&archive, root.path().join("downloads").join(&name)).unwrap();
+    // The package's config.sh fails, so creation stops before it installs a service.
+    let error = token_creation_failure(&root, native);
+    assert!(error.contains("the cached package ran"), "{error}");
+}
+
+#[test]
+fn a_redirect_from_github_is_followed() {
+    let target = serve(|seen| {
+        assert_eq!(seen.path, "/repositories/1");
+        Reply::json(json!({"full_name":"example/renamed"}))
+    });
+    let (_root, native) = api_fixture("exit 1", move |_| {
+        Reply::status(301, "").header("Location", &format!("{target}/repositories/1"))
+    });
+    let repository = native.api("GET", "/repos/example/build", None).unwrap();
+    assert_eq!(repository["full_name"], "example/renamed");
+}
 #[test]
 fn output_capture_is_bounded_without_blocking_the_child() {
     let result = checked(

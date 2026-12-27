@@ -10,6 +10,8 @@ use std::{
 
 pub(super) struct Output {
     pub(super) ok: bool,
+    /// The exit status. A command that a signal ended has none.
+    pub(super) code: Option<i32>,
     pub(super) text: String,
     pub(super) truncated: bool,
 }
@@ -104,6 +106,7 @@ pub(super) fn run_with_limit(
     }
     Ok(Output {
         ok: status.success(),
+        code: status.code(),
         text,
         truncated: out_truncated || (!status.success() && err_truncated),
     })
