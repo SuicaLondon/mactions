@@ -132,7 +132,7 @@ fn repository_logs_support_remote_jobs_without_a_local_registration() {
 }
 
 #[test]
-fn step_logs_use_zero_based_position_even_with_duplicate_names_and_number_gaps() {
+fn step_logs_use_the_selected_number_even_with_duplicate_names_and_number_gaps() {
     let (dir, manager, mut job) = log_fixture();
     job["steps"][0]["name"] = json!("Tests");
     std::fs::write(dir.path().join("job.json"), job.to_string()).unwrap();
@@ -144,7 +144,7 @@ fn step_logs_use_zero_based_position_even_with_duplicate_names_and_number_gaps()
     assert_eq!(result["steps"][0]["number"], 5);
     assert!(std::fs::read_to_string(dir.path().join("requests"))
         .unwrap()
-        .contains("/steps/1/logs"));
+        .contains("/steps/5/logs"));
     assert!(job_logs(&manager, 1, None, 70, Some(2)).is_err());
 }
 
@@ -180,7 +180,7 @@ fn unknown_step_mapping_returns_complete_job_without_associating_it_to_a_step() 
         "GitHub did not publish a separate log for this step. Showing the complete job log."
     );
     let requests = std::fs::read_to_string(dir.path().join("requests")).unwrap();
-    assert!(requests.contains("/steps/1/logs"));
+    assert!(requests.contains("/steps/5/logs"));
     assert!(requests.contains("/attempts/2/jobs"));
     assert!(requests.contains("/jobs/70/logs"));
 }

@@ -78,9 +78,11 @@ impl Backend for Native {
         self.api_page(method, endpoint, body)
     }
 
-    fn job_logs(&self, repository: &str, job_id: u64, step_index: Option<usize>) -> Result<String> {
-        let endpoint = match step_index {
-            Some(index) => format!("/repos/{repository}/actions/jobs/{job_id}/steps/{index}/logs"),
+    fn job_logs(&self, repository: &str, job_id: u64, step_number: Option<u64>) -> Result<String> {
+        let endpoint = match step_number {
+            Some(number) => {
+                format!("/repos/{repository}/actions/jobs/{job_id}/steps/{number}/logs")
+            }
             None => format!("/repos/{repository}/actions/jobs/{job_id}/logs"),
         };
         // gh 2.97.0 and later refuse to print logs with terminal colors unless this flag is

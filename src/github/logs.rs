@@ -60,12 +60,11 @@ fn read_job_logs(
 ) -> Result<Value> {
     let step = if let Some(number) = step_number {
         let steps = job["steps"].as_array().context("This job has no steps")?;
-        let index = steps
+        let step = steps
             .iter()
-            .position(|step| step["number"].as_u64() == Some(number))
+            .find(|step| step["number"].as_u64() == Some(number))
             .context("This step does not belong to the selected job")?;
-        // The download endpoint takes zero-based position; API numbers may contain gaps.
-        Some((index, &steps[index]))
+        Some(step)
     } else {
         None
     };
@@ -73,22 +72,21 @@ fn read_job_logs(
         "https://github.com/{repo}/actions/runs/{}/job/{job_id}",
         job["run_id"]
     );
-    let selected = step.map(|(_, value)| value).unwrap_or(job);
+    let selected = step.unwrap_or(job);
     if selected["status"].as_str() != Some("completed") {
         return Ok(json!({
             "state":"pending", "content":"", "steps":[], "url":github_url,
             "message":"GitHub has not published this log yet. Step status is refreshed while the job runs; open the job on GitHub for live output."
         }));
     }
-    let mut download = manager
-        .backend
-        .job_logs(repo, job_id, step.map(|(index, _)| index));
+    // The download endpoint takes the step's number, not its position. Numbers may contain gaps.
+    let mut download = manager.backend.job_logs(repo, job_id, step_number);
     let mut scope = if step.is_some() { "step" } else { "job" };
     if download
         .as_ref()
         .is_err_and(|error| error.to_string().starts_with("GitHub has not published"))
     {
-        if let Some((_, selected_step)) = step {
+        if let Some(selected_step) = step {
             if job["status"].as_str() == Some("completed") {
                 download = match fallback_step_log(manager, repo, job, selected_step) {
                     Ok(Some(content)) => Ok(content),
@@ -105,7 +103,7 @@ fn read_job_logs(
         Ok(content) => {
             let steps = step
                 .filter(|_| scope == "step")
-                .map(|(_, value)| {
+                .map(|value| {
                     vec![json!({
                         "number":value["number"], "name":value["name"], "content":content
                     })]
