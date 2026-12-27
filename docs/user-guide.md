@@ -26,6 +26,8 @@ sh install.sh --no-open
 | `--version X.Y.Z`       | Select a stable release for a new installation.                            |
 | `--archive FILE.tar.gz` | Install a downloaded bundle using its adjacent `FILE.tar.gz.sha256`.       |
 
+On macOS 12, select an older release that still supports it, such as `--version 0.3.0`.
+
 The installer keeps application releases under `~/.local/share/mactions/releases/VERSION`, with `current` and, after an update, `previous` links. Runner data remains in `~/.mactions`. It refuses conflicting manual or Homebrew installations. Rerunning the default installer for an owned installation delegates to `mactions update`; explicit archive/version options do not replace an existing managed installation.
 
 Homebrew installation, after the tap is published:

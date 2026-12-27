@@ -55,6 +55,7 @@ test('rejects incompatible or mismatched release manifests', () => {
     for (const manifest of [
       { version: '0.3.0', arch: 'arm64', min_macos: 13 },
       { version: '0.2.0', arch: 'x64', min_macos: 13 },
+      { version: '0.2.0', arch: 'arm64', min_macos: 12 },
       { version: '0.2.0', arch: 'arm64', min_macos: 15 },
       null,
     ]) {

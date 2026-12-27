@@ -45,7 +45,7 @@ Import/migration, pre-login startup, multi-user web authentication/roles, third-
 
 ## Installation and manager operations
 
-`install.sh` installs for the current account under `~/.local/share/mactions`, retains the complete bundle, creates a stable `current` link and an owned `~/.local/bin/mactions` command, and records installer ownership. It supports `--no-open`, `--no-start`, `--version X.Y.Z`, and `--archive FILE.tar.gz` with an adjacent checksum. It refuses unrelated paths and conflicting installations. Existing default installations delegate updates to the Rust CLI.
+`install.sh` installs for the current account under `~/.local/share/mactions`, retains the complete bundle, creates a stable `current` link and an owned `~/.local/bin/mactions` command, and records installer ownership. It supports `--no-open`, `--no-start`, `--version X.Y.Z`, and `--archive FILE.tar.gz` with an adjacent checksum. The installer runs on macOS 12 or later, and the minimum in each release's manifest decides whether that release can be installed. It refuses unrelated paths and conflicting installations. Existing default installations delegate updates to the Rust CLI.
 
 `src/installation` owns saved network settings, the manager's login service, update transactions, and manager-only uninstall. Runner launchd services remain managed by the official runner adapter. The manager defaults to loopback access; enabling LAN access in Settings persists configuration and restarts only the serving manager through a detached CLI helper. Explicit `serve --bind` overrides the saved address.
 

@@ -4,7 +4,7 @@ A small native manager for self-hosted GitHub Actions runners on macOS. Manage r
 
 ## Install
 
-Install a `v0.2.0` or later release on an Apple Silicon Mac running macOS 13 or later. Homebrew additionally requires the separate tap to be published. See [validation](docs/validation.md) for remaining native checks.
+Install a `v0.2.0` or later release on an Apple Silicon Mac running macOS 13 or later. On macOS 12, [select an older release](docs/user-guide.md#install-for-your-account) that still supports it. Homebrew additionally requires the separate tap to be published. See [validation](docs/validation.md) for remaining native checks.
 
 ```sh
 curl -fsSL https://github.com/SuicaLondon/mactions/releases/latest/download/install.sh | sh

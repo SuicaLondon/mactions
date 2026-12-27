@@ -76,5 +76,5 @@ Run `npm run --silent memory` to repeat the measurement. The harness samples res
 - Publish and test the separate Homebrew tap on a supported Mac: install, `brew test mactions`, service startup, upgrade, and manager-only uninstall.
 - Test installer reruns, corrupted/incompatible downloads, failed service startup, and uninstall; confirm runner services, data, and GitHub credentials survive.
 - Measure successful creation and a representative active multi-runner fleet on an 8 GB Mac.
-- Run installation, GitHub authorization, service lifecycle, and update tests on macOS 13–14; the stated minimum is not yet a completed native test matrix. Intel distribution is outside this release.
+- Run installation, GitHub authorization, service lifecycle, and update tests on macOS 13–14, and install an older release on macOS 12; the stated minimum is not yet a completed native test matrix. Intel distribution is outside this release.
 - Verify Gatekeeper for the signed/notarized release on a fresh Mac with an internet connection.
