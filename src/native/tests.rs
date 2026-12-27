@@ -284,7 +284,10 @@ fn missing_cli_sign_in_is_reported_without_a_request() {
 /// A native adapter whose masking hook lives under the temporary root, with fixed names.
 fn masking_fixture(account: &str, hostname: &str, device_names: &[&str]) -> (TempDir, Native) {
     let (root, mut native) = fixture("exit 1");
-    fs::create_dir(root.path().join("shared")).unwrap();
+    let shared = root.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    // Whatever umask the tests run under, only this account can write to the shared folder.
+    fs::set_permissions(shared, fs::Permissions::from_mode(0o755)).unwrap();
     native.identity = Some(Identity {
         account: account.into(),
         home: format!("/Users/{account}"),
@@ -382,8 +385,9 @@ fn masking_hook_reads_the_real_account_from_the_user_database() {
     native.identity = None;
     native.set_job_hook(&mut plist::Dictionary::new());
     let hook = fs::read_to_string(hook_folder(&root).join("mask-job-logs.sh")).unwrap();
-    // Whatever this account is called, its home folder is an absolute path.
-    assert!(hook.contains("'::add-mask::/"), "{hook}");
+    // Whatever this account is called, its home folder is an absolute path. A failure must not
+    // print the hook, which names the account that runs the tests.
+    assert!(hook.contains("'::add-mask::/"));
 }
 
 #[test]
