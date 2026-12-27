@@ -37,7 +37,8 @@ Use `npm run package`, `npm run smoke -- SERVICE_TEMPLATE PLIST_TEMPLATE`, or `n
 | `native-smoke.ts`          | Test real launchd lifecycle behavior with isolated TypeScript fixtures and official service templates. Pass the service and plist template paths as two arguments. |
 | `measure-memory.ts`        | Print release-server RSS measurements as JSON, including transient child processes.                                                                                |
 | `shared/`                  | Shared path, static-asset, and test-server helpers; not a command.                                                                                                 |
-| `native-smoke/fixtures.ts` | Typed configuration, GitHub API, and worker fixtures used by the smoke test; not a command.                                                                        |
+| `native-smoke/fixtures.ts` | Typed configuration, GitHub CLI, and worker fixtures used by the smoke test; not a command.                                                                        |
+| `native-smoke/github.ts`   | Loopback server that stands in for the GitHub REST API in the smoke test; not a command.                                                                           |
 
 The manager uses GitHub's official [runner REST API](https://docs.github.com/en/rest/actions/self-hosted-runners) and the runner's `config.sh`/`svc.sh`. It supplements the official scripts with persistent `launchctl enable/disable`, process-exit verification, centralized log paths, and a 45-second launchd exit allowance for the official shutdown handler. Service identity comes from the generated plist, never a guessed organization prefix. A stopped service's exact plist is removed after deregistration because official uninstall also attempts to unload the already stopped service.
 
