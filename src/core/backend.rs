@@ -23,7 +23,7 @@ pub trait Backend: Send + Sync {
         &self,
         _repository: &str,
         _job_id: u64,
-        _step_index: Option<usize>,
+        _step_number: Option<u64>,
     ) -> Result<String> {
         bail!("GitHub job log downloads are unavailable")
     }

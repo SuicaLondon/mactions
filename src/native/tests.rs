@@ -157,7 +157,7 @@ fn job_log_downloads_exceed_management_cap_but_never_silently_truncate() {
     );
     let (_root, native) = fixture("yes fixture | head -c 17000000");
     let error = native
-        .job_logs("example/build", 70, Some(0))
+        .job_logs("example/build", 70, Some(1))
         .unwrap_err()
         .to_string();
     assert!(error.contains("16 MiB"));
