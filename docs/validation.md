@@ -49,7 +49,7 @@ A local archive and temporary-tap audit validate the checkout's implementation. 
 
 ## Native integration smoke test
 
-`npm run smoke -- PATH_TO_DARWIN_SVC_TEMPLATE PATH_TO_PLIST_TEMPLATE` uses an isolated temporary HOME and data directory, typed API and runner fixtures, and the official macOS service templates in a real user launchd domain. It exercises creation, local lifecycle, persistent stop state, labels, logs, embedded assets, archive reuse, and ordered deletion. It registers no live GitHub runner and removes its temporary service and files on exit. launchd may retain an override for the unique, now-absent test service.
+`npm run smoke -- PATH_TO_DARWIN_SVC_TEMPLATE PATH_TO_PLIST_TEMPLATE` uses an isolated temporary HOME and data directory, typed API and runner fixtures, and the official macOS service templates in a real user launchd domain. It exercises creation, local lifecycle, persistent stop state, labels, logs, embedded assets, archive reuse, and ordered deletion. It registers no live GitHub runner and removes its temporary service and files on exit. It also writes the job-log masking script under `/Users/Shared`, as any runner start does, and leaves it there. launchd may retain an override for the unique, now-absent test service.
 
 Use the upstream [service script](https://github.com/actions/runner/blob/main/src/Misc/layoutbin/darwin.svc.sh.template) and [LaunchAgent template](https://github.com/actions/runner/blob/main/src/Misc/layoutbin/actions.runner.plist.template).
 
@@ -69,6 +69,7 @@ Run `npm run --silent memory` to repeat the measurement. The harness samples res
 
 - Complete real GitHub device authorization through SSH/LAN/Tailscale and verify organization SSO approval against an authorized test organization.
 - Exercise real runner registration, interruption of an active job, GitHub's final job conclusion, and remote label changes.
+- Run a real job on a managed runner and read GitHub's copy of its log. Confirm that **Set up runner** succeeds, that the home folder path and account name show as `***`, and that GitHub drops a job output containing the home folder path. Unit tests cover the script and the service environment, not a real job.
 - Test the signed installer on a fresh Apple Silicon Mac without Rust, Node.js, Homebrew, or existing `gh`; verify PATH setup, first authorization, localhost access, and installation over SSH without a GUI login session.
 - Verify manager and enabled-runner startup across actual logout/login and reboot; confirm manually stopped runners remain stopped and no pre-login startup is promised.
 - Toggle LAN access from the Mac and a remote browser; verify manager reconnection and continued execution of an active runner job.

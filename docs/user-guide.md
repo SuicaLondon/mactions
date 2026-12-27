@@ -178,6 +178,38 @@ If registration was interrupted, mactions recovers the ID from `.runner`. If tha
 
 The displayed version is the version initially installed by mactions. The official runner may subsequently update itself. Its updater, job execution, and logs are not replaced by this manager.
 
+## Account and device names in job logs
+
+GitHub keeps a copy of every job log, and anyone who can read the repository's Actions logs can read it. On a public repository that is everyone. A runner folder sits inside your home folder, so an unmasked log contains `/Users/<account>/...` in nearly every job.
+
+mactions masks these names on every runner it manages. There is no setting. When mactions starts or restarts a runner, it writes `/Users/Shared/mactions-<uid>/mask-job-logs.sh`, where `<uid>` is your numeric user ID, and names that file in `ACTIONS_RUNNER_HOOK_JOB_STARTED` in the runner's LaunchAgent. The official runner runs it as the first step of each job, shown as **Set up runner**. From that step on, GitHub's copy of the log shows `***` instead of:
+
+- your home folder path, always;
+- your account name, when it has at least five characters and is not a generic word such as `admin`, `runner`, or `user`;
+- this Mac's host name, Bonjour name, and computer name, under the same rule.
+
+GitHub replaces a masked value wherever it appears, even inside another word, so mactions leaves short and generic names alone. The home folder path still hides them where it matters most.
+
+The script lives in `/Users/Shared` because the runner prints the script's path before any mask applies. mactions creates its folder there so that only your account can read or change it, and uses an existing folder only when your account owns it and no other account can change it. Otherwise masking stays off and the runner details panel says why. mactions never puts the script in your home folder.
+
+A runner created by an earlier version has no mask until you restart it from mactions, so restart each one once. Logging in again or rebooting the Mac does not add the mask. A runner with its own job-started hook, in its `.env` file or its LaunchAgent, keeps that hook, and mactions adds no mask to it. To turn masking off for one runner, add the line `ACTIONS_RUNNER_HOOK_JOB_STARTED=` to its `.env` file and restart it.
+
+Masking has limits and side effects:
+
+- GitHub drops a job output whose value contains a masked name and warns "Skip output ... since it may contain secret." A job that passes a path under your home folder to another job through `outputs` loses that value. Pass a path relative to the workspace instead.
+- Files that jobs build still contain the paths. Masking covers log lines, annotations, and job summaries. It does not change artifacts, caches, or binaries.
+- Logs already on GitHub keep the names. Delete those logs or runs on GitHub to remove them.
+- **Set up job** runs before the script and prints `Machine name: '<host name>'`. Nothing can mask that line. If the first `bash` on the runner's `PATH` is inside your home folder, the **Set up runner** header shows that path as well.
+- Do not delete the script while a runner still uses it, because the runner fails every job whose hook file is missing. Starting or restarting a runner writes it again. Deleting a runner or uninstalling the manager leaves the script in place for the runners that remain.
+
+Only a neutral host name fixes the `Machine name` line. Changing it needs administrator rights, which mactions does not have:
+
+```sh
+sudo scutil --set HostName mac-runner
+```
+
+macOS prefers this setting over the DHCP and Bonjour names. `hostname` and shell prompts show the new name, the names in System Settings stay as they are, and jobs started afterwards print the new name. While the host name still identifies you or the Mac, the runner details panel shows a warning with this command, and `mactions list` reports it in each runner's `privacy_warnings`.
+
 ## Storage
 
 Open **Storage** or press `3`. **Local** shows disk usage by managed runner and the shared download cache. **GitHub** groups artifacts and caches by repository using the current scope. Use **Refresh** for an updated scan. Local usage works without GitHub access.
