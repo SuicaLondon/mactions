@@ -111,6 +111,7 @@ src/
     api.rs              GitHub REST transport and error mapping
     github.rs           JSON requests and published-log downloads
     service.rs          launchd and runner service inspection
+    masking.rs          Job-started hook that masks account and device names in job logs
     backend.rs          Backend implementation
     test_api.rs         Loopback REST fixture for tests
     tests.rs

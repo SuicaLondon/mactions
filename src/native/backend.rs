@@ -362,6 +362,11 @@ impl Backend for Native {
                 std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into()),
             ),
         );
+        // launchd keeps the environment it loaded, so the hook changes only while the service is
+        // unloaded. The plist then always states what a running runner was given.
+        if self.service_info(&label)?.is_none() {
+            self.set_job_hook(r, env);
+        }
         let tmp = path.with_extension("plist.tmp");
         value.to_file_xml(&tmp)?;
         fs::rename(tmp, &path)?;
@@ -464,6 +469,14 @@ impl Backend for Native {
             let _ = fs::remove_file(r.path.join(".service"));
         }
         Ok(())
+    }
+
+    fn privacy_warnings(&self, r: &Runner) -> Vec<String> {
+        // Nothing is published from this folder until its service exists.
+        let Ok(Some((path, label))) = self.service(r) else {
+            return vec![];
+        };
+        self.service_warnings(r, &path, self.service_info(&label))
     }
 
     fn local_status(&self, r: &Runner) -> Result<String> {

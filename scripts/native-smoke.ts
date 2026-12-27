@@ -161,6 +161,21 @@ try {
   assert.equal((await cli<Snapshot>('list', '--local')).runners[0].local_status, 'running');
   const plist = fs.readFileSync(path.join(runner.path, '.service'), 'utf8').trim();
   assert(fs.existsSync(plist) && plist.startsWith(home + path.sep));
+  const { stdout: hook } = await execute('/usr/bin/plutil', [
+    '-extract',
+    'EnvironmentVariables.ACTIONS_RUNNER_HOOK_JOB_STARTED',
+    'raw',
+    plist,
+  ]);
+  assert(
+    hook.startsWith('/Users/Shared/') && fs.existsSync(hook.trim()),
+    'The service does not name the job-log masking hook',
+  );
+  const { stdout: loaded } = await execute('/bin/launchctl', ['print', serviceTarget]);
+  assert(
+    loaded.includes(`ACTIONS_RUNNER_HOOK_JOB_STARTED => ${hook.trim()}`),
+    'launchd did not give the masking hook to the runner',
+  );
   server = await startServer(path.join(app, 'mactions'), managed, env);
   const page = await fetch(server.url, { signal: AbortSignal.timeout(10_000) });
   assert(page.ok && page.headers.get('content-type')?.startsWith('text/html'));

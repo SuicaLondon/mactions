@@ -100,6 +100,10 @@ impl Manager {
             if let Err(e) = local {
                 row["local_error"] = json!(e.to_string());
             }
+            let warnings = self.backend.privacy_warnings(&r);
+            if !warnings.is_empty() {
+                row["privacy_warnings"] = json!(warnings);
+            }
             row["github_status"] = json!("unknown");
             row["busy"] = Value::Null;
             if remote && r.github_id.is_some() && !r.deregistered {

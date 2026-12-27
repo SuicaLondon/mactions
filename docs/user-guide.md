@@ -180,6 +180,55 @@ If registration was interrupted, mactions recovers the ID from `.runner`. If tha
 
 The displayed version is the version initially installed by mactions. The official runner may subsequently update itself. Its updater, job execution, and logs are not replaced by this manager.
 
+## Account and device names in job logs
+
+GitHub keeps a copy of every job log, and anyone who can read the repository's Actions logs can read it. On a public repository that is everyone. A runner folder sits inside your home folder, so an unmasked log contains `/Users/<account>/...` in nearly every job.
+
+mactions masks these names in the job logs of the runners it manages. Masking is on by default, begins at the first step of each job, and has the limits listed below. When mactions starts or restarts a runner, it writes `/Users/Shared/mactions-<uid>/mask-job-logs.sh`, where `<uid>` is your numeric user ID, and names that file in `ACTIONS_RUNNER_HOOK_JOB_STARTED` in the runner's LaunchAgent. The official runner runs it as the first step of each job, shown as **Set up runner**. From that step on, GitHub's copy of the log shows `***` instead of:
+
+- your home folder path, always;
+- your account name, when it has at least five characters and is not made up of generic words such as `admin`, `runner`, or `user`;
+- this Mac's Bonjour name and computer name, under the same rule.
+
+GitHub replaces a masked value wherever it appears, even inside another word, so mactions leaves short and generic names alone. Such an account name is still hidden wherever it appears as part of the home folder path, and visible anywhere else.
+
+mactions also leaves a name alone when the job publishes it anyway, because a mask would hide nothing and the runner drops job outputs and environment URLs that contain a masked value:
+
+- a name that is part of the repository's name, such as an account named like the repository's owner. The script checks this in each job, so `ghcr.io/OWNER/app` and `https://OWNER.github.io/` survive there, and the name is still masked in jobs for other repositories;
+- this Mac's host name, which the runner prints as `Machine name` before the script runs, and a Bonjour or computer name that is the same.
+
+The script lives in `/Users/Shared` because the runner prints the script's path in every job log, before any mask applies. That path shows your numeric user ID and nothing else about you. mactions creates its folder there so that only your account can read or change it, and uses an existing folder only when your account owns it and no other account can change it. Otherwise masking stays off and the runner details panel says why. mactions never puts the script in your home folder.
+
+mactions writes the script again each time a runner starts. If it cannot, for example because that folder is read-only, it keeps using a script that already holds the same text. Otherwise the runner starts without masking. mactions keeps a one-word code for the cause in `.masking-error` in the runner's folder: `folder`, `read-only`, `denied`, `full`, `account`, or `other`. Until a later start succeeds, the details panel says what to fix for that code, such as making the folder writable, removing a lock from the script, or freeing disk space. Fix the cause first, then restart the runner. Jobs can write to the runner's folder, so the panel never shows what that file says. mactions reads it only when it is a plain file of your account that holds exactly one of those codes, and treats anything else as no file. It does not follow a link there, and it replaces whatever has that name when it writes a new code.
+
+The script holds the names mactions read when a runner last started. If you rename the Mac or change its host name later, the script can lack a name it should mask. A Bonjour or computer name that matched the old host name is one example, because mactions left it out while the runner printed it anyway. The details panel then says that the masking script does not cover every current name. Restart one runner to write the script again. One script serves every runner of your account.
+
+A runner created by an earlier version has no mask until you restart it from mactions, so restart each one once. Logging in again or rebooting the Mac does not add the mask. A runner with its own job-started hook, in its `.env` file or its LaunchAgent, keeps that hook, and mactions adds no mask to it. To turn masking off for one runner, add the line `ACTIONS_RUNNER_HOOK_JOB_STARTED=` to its `.env` file and restart it.
+
+A runner reads its LaunchAgent and its `.env` file once, when it starts. The details panel reports what the running runner loaded. It takes the hook from launchd, which keeps the environment it loaded, and it compares the time `.env` last changed with the time the runner started. After `.env` changes or disappears while the runner runs, the panel says that mactions cannot tell whether the logs are masked. Restart the runner to apply the change. If the file is gone, put an empty `.env` file in the runner's folder before you restart, because the runner changes its own folder as it runs and only the file shows that nothing changed since the restart.
+
+mactions reads `.env` only when it is a plain UTF-8 text file of at most 1 MB that your account can read, or a link to one, and it never changes the file. If anything else has that name, such as a link to nothing, a pipe, or a file saved as UTF-16, the panel says that mactions cannot read `.env` instead of reporting the logs as masked. A restart alone does not help then. Fix the file first, then restart the runner.
+
+Masking has limits and side effects:
+
+- GitHub drops a job output whose value contains a masked name and warns "Skip output ... since it may contain secret." It drops a deployment environment URL the same way. A job that passes a path under your home folder to another job through `outputs` loses that value. Pass a path relative to the workspace instead.
+- A mask matches the exact text. The same name in other letter case stays visible, for example an all-lowercase copy of your computer name.
+- mactions masks only the names listed above. Other values that can identify you or the Mac stay as jobs print them, such as an IP address, a serial number, or a name you gave the runner.
+- Files that jobs build still contain the paths. Masking covers log lines, annotations, and job summaries. It does not change artifacts, caches, or binaries.
+- Logs already on GitHub keep the names. Delete those logs or runs on GitHub to remove them.
+- **Set up job** runs before the script and prints `Machine name: '<host name>'`. Nothing can mask that line. If **Set up job** fails, for example on an action archive it cannot unpack, the error names a path in your home folder. If the first `bash` on the runner's `PATH` is inside your home folder, the **Set up runner** header shows that path as well.
+- With step debug logging on, through `ACTIONS_STEP_DEBUG` or a re-run with debug logging, the runner also prints its folder paths before the script runs, starting with `Cleaning runner temp folder: /Users/<account>/...`. Those lines name your account. The runner accepts masks that early only from GitHub, so mactions cannot hide them, and the script adds a line to the log to say so. Keep step debug logging off where others can read the logs, or delete the logs of a debug run afterwards.
+- With runner diagnostic logging on, through `ACTIONS_RUNNER_DEBUG`, the runner also uploads its own diagnostic files, and GitHub puts them in the `runner-diagnostic-logs` folder of the log archive that people download. The files are copies from this Mac, so a mask reaches only the lines written after the script ran. The worker's file still shows your home folder path in the lines before that, and none of the script's masks reach the listener's file. The script cannot detect this setting. A re-run with **Enable debug logging** turns on both step debug and runner diagnostic logging, so delete the logs of such a run afterwards where others can download them.
+- Do not delete the script while a runner still uses it, because the runner fails every job whose hook file is missing. Starting or restarting a runner writes it again. Deleting a runner or uninstalling the manager leaves the script in place for the runners that remain.
+
+Only a neutral host name fixes the `Machine name` line. Changing it needs administrator rights, which mactions does not have:
+
+```sh
+sudo scutil --set HostName mac-runner
+```
+
+macOS prefers this setting over the DHCP and Bonjour names. `hostname` and shell prompts show the new name, the names in System Settings stay as they are, and jobs started afterwards print the new name. Then restart one runner from mactions, so that the script masks a Bonjour or computer name that matched the old host name. While the host name still identifies you or the Mac, the runner details panel shows a warning with this command, and `mactions list` reports it in each runner's `privacy_warnings`.
+
 ## Storage
 
 Open **Storage** or press `3`. **Local** shows disk usage by managed runner and the shared download cache. **GitHub** groups artifacts and caches by repository using the current scope. Use **Refresh** for an updated scan. Local usage works without GitHub access.

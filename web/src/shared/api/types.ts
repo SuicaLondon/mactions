@@ -22,6 +22,8 @@ export interface Runner {
   github_labels?: RunnerLabel[];
   busy: boolean | null;
   interrupted: boolean;
+  /** What this runner's job logs on GitHub still reveal about the Mac, each with its fix. */
+  privacy_warnings?: string[];
 }
 export interface Snapshot {
   runners: Runner[];
