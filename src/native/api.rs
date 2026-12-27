@@ -1,11 +1,15 @@
 //! GitHub REST transport over one keep-alive HTTPS pool, authenticated with the CLI's token.
-use super::commands::run;
+use super::commands::{run, Output};
 use crate::core::ApiResponseError;
 use anyhow::{bail, Context, Result};
 use std::{
     path::Path,
     process::Command,
-    sync::Mutex,
+    sync::{
+        mpsc::{self, Receiver, RecvTimeoutError},
+        Mutex,
+    },
+    thread,
     time::{Duration, Instant},
 };
 use ureq::{
@@ -19,13 +23,26 @@ const API_VERSION: &str = "2022-11-28";
 const RESPONSE_LIMIT: u64 = 2 * 1024 * 1024;
 // Reread the token so sign-in changes made with `gh auth` apply without restarting the manager.
 const TOKEN_TTL: Duration = Duration::from_secs(60);
+// How long one request waits for `gh auth token`.
+const TOKEN_WAIT: Duration = Duration::from_secs(15);
+// That command can also renew the sign-in, and killing it midway can lose the sign-in. gh limits
+// its own waiting to a few minutes, so only a stuck process reaches this.
+const TOKEN_LIMIT: Duration = Duration::from_secs(300);
 const AUTH_MISSING: &str =
     "GitHub authentication is missing or expired. Run `mactions auth login` on this Mac";
 
 pub(super) struct Api {
     base: String,
     agent: Agent,
-    token: Mutex<Option<(String, Instant)>>,
+    token: Mutex<Token>,
+    token_wait: Duration,
+}
+
+#[derive(Default)]
+struct Token {
+    cached: Option<(String, Instant)>,
+    /// A read that outlasted a request. The next request waits for it instead of starting another.
+    pending: Option<Receiver<Result<Output>>>,
 }
 
 pub(super) struct Reply {
@@ -76,7 +93,8 @@ impl Api {
         Self {
             base: base.into(),
             agent,
-            token: Mutex::new(None),
+            token: Mutex::default(),
+            token_wait: TOKEN_WAIT,
         }
     }
 
@@ -179,28 +197,43 @@ impl Api {
 
     /// Reads the token from GitHub CLI, which owns sign-in and keychain storage.
     fn token(&self, gh: &Path, fresh: bool) -> Result<String> {
-        let mut cached = self
+        let mut state = self
             .token
             .lock()
             .map_err(|_| anyhow::anyhow!("GitHub token cache is unavailable"))?;
-        if let Some((token, read)) = cached.as_ref() {
+        if let Some((token, read)) = state.cached.as_ref() {
             if !fresh && read.elapsed() < TOKEN_TTL {
                 return Ok(token.clone());
             }
         }
-        let mut command = Command::new(gh);
-        command
-            .args(["auth", "token", "--hostname", "github.com"])
-            .env("GH_PROMPT_DISABLED", "1");
-        let output = run(&mut command, None, Duration::from_secs(15))?;
+        let read = state.pending.take().unwrap_or_else(|| read_token(gh));
+        let output = match read.recv_timeout(self.token_wait) {
+            Ok(output) => output?,
+            Err(error) => {
+                if error == RecvTimeoutError::Timeout {
+                    state.pending = Some(read);
+                }
+                bail!("GitHub CLI is taking too long to return the sign-in. Check this Mac for a keychain prompt, then retry");
+            }
+        };
         let token = output.text.trim();
         if !output.ok || token.is_empty() || token.contains(char::is_whitespace) {
-            *cached = None;
+            state.cached = None;
             bail!(AUTH_MISSING);
         }
-        *cached = Some((token.to_owned(), Instant::now()));
+        state.cached = Some((token.to_owned(), Instant::now()));
         Ok(token.to_owned())
     }
+}
+
+fn read_token(gh: &Path) -> Receiver<Result<Output>> {
+    let mut command = Command::new(gh);
+    command
+        .args(["auth", "token", "--hostname", "github.com"])
+        .env("GH_PROMPT_DISABLED", "1");
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || sender.send(run(&mut command, None, TOKEN_LIMIT)));
+    receiver
 }
 
 fn failure_message(failure: &Failure) -> &'static str {
@@ -274,8 +307,30 @@ fn scope_list(value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{failure_message, Api, Failure};
-    use std::{io::Write, net::TcpListener, thread};
+    use std::{
+        fs, io::Write, net::TcpListener, os::unix::fs::PermissionsExt, thread, time::Duration,
+    };
     use ureq::Proxy;
+
+    #[test]
+    fn a_slow_token_read_is_left_to_finish_and_used_by_the_next_request() {
+        let root = tempfile::tempdir().unwrap();
+        let gh = root.path().join("gh");
+        fs::write(
+            &gh,
+            "#!/bin/sh\ncd \"${0%/*}\"\necho started >> reads\nsleep 1\necho fixture-token\n",
+        )
+        .unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut api = Api::without_proxy("http://127.0.0.1:0");
+        api.token_wait = Duration::from_millis(100);
+        let error = api.token(&gh, false).unwrap_err().to_string();
+        assert!(error.contains("taking too long"));
+        api.token_wait = Duration::from_secs(10);
+        assert_eq!(api.token(&gh, false).unwrap(), "fixture-token");
+        let reads = fs::read_to_string(root.path().join("reads")).unwrap();
+        assert_eq!(reads, "started\n");
+    }
 
     #[test]
     fn an_unreachable_socks_proxy_fails_instead_of_connecting_directly() {
