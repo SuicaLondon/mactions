@@ -5,7 +5,8 @@ use anyhow::{bail, ensure, Context, Result};
 use std::{
     path::Path,
     process::Command,
-    sync::Mutex,
+    sync::{Arc, Condvar, Mutex},
+    thread,
     time::{Duration, Instant},
 };
 use ureq::{
@@ -19,6 +20,13 @@ const API_VERSION: &str = "2022-11-28";
 const RESPONSE_LIMIT: u64 = 2 * 1024 * 1024;
 // Reread the token so sign-in changes made with `gh auth` apply without restarting the manager.
 const TOKEN_TTL: Duration = Duration::from_secs(60);
+// How long requests wait for one run of `gh auth token`.
+const TOKEN_WAIT: Duration = Duration::from_secs(15);
+// That command can also renew the sign-in, and killing it midway can lose the sign-in. The waits
+// that gh 2.108.0 allows itself add up to 8 minutes, so only a stuck process reaches this.
+const TOKEN_LIMIT: Duration = Duration::from_secs(600);
+// A read that has not reported a minute after its limit never will, so another one may start.
+const TOKEN_LOST: Duration = TOKEN_LIMIT.saturating_add(Duration::from_secs(60));
 const AUTH_MISSING: &str =
     "GitHub authentication is missing or expired. Run `mactions auth login` on this Mac";
 /// A port on this Mac whose server stands in for GitHub in the native integration test. A port
@@ -37,7 +45,38 @@ pub(super) struct Api {
     /// True when `base` is the stand-in rather than GitHub.
     stand_in: bool,
     agent: Agent,
-    token: Mutex<Option<(String, Instant)>>,
+    /// The condition variable signals each finished read.
+    token: Arc<(Mutex<Token>, Condvar)>,
+    token_wait: Duration,
+}
+
+/// The reads of `gh auth token` that requests share. Only one runs at a time, because two could
+/// renew the same sign-in twice.
+#[derive(Default)]
+struct Token {
+    /// When the running read started.
+    reading: Option<Instant>,
+    last: Option<TokenRead>,
+}
+
+struct TokenRead {
+    started: Instant,
+    finished: Instant,
+    result: Result<String, String>,
+}
+
+impl Token {
+    /// Records a finished read, unless it was given up as lost.
+    fn finish(&mut self, started: Instant, result: Result<String, String>) {
+        if self.reading == Some(started) {
+            self.reading = None;
+            self.last = Some(TokenRead {
+                started,
+                finished: Instant::now(),
+                result,
+            });
+        }
+    }
 }
 
 pub(super) struct Reply {
@@ -125,7 +164,8 @@ impl Api {
             base: base.into(),
             stand_in,
             agent,
-            token: Mutex::new(None),
+            token: Arc::default(),
+            token_wait: TOKEN_WAIT,
         }
     }
 
@@ -272,28 +312,65 @@ impl Api {
 
     /// Reads the token from GitHub CLI, which owns sign-in and keychain storage.
     fn token(&self, gh: &Path, fresh: bool) -> Result<String> {
-        let mut cached = self
-            .token
-            .lock()
-            .map_err(|_| anyhow::anyhow!("GitHub token cache is unavailable"))?;
-        if let Some((token, read)) = cached.as_ref() {
-            if !fresh && read.elapsed() < TOKEN_TTL {
-                return Ok(token.clone());
+        let asked = Instant::now();
+        let (token, read_finished) = &*self.token;
+        let mut state = token.lock().unwrap();
+        loop {
+            if let Some(read) = &state.last {
+                let usable = match read.result {
+                    // The account can change once a read has started.
+                    _ if fresh => read.started >= asked,
+                    Ok(_) => read.started.elapsed() < TOKEN_TTL,
+                    // Requests that waited for a failed read share its failure. Later ones retry.
+                    Err(_) => read.finished >= asked,
+                };
+                if usable {
+                    return read.result.clone().map_err(anyhow::Error::msg);
+                }
             }
+            let reading = state
+                .reading
+                .filter(|started| started.elapsed() < TOKEN_LOST);
+            // A running read may already have used up the wait. Otherwise each batch of requests
+            // would wait for the same slow read again.
+            let waited = reading.unwrap_or(asked).min(asked).elapsed();
+            let Some(left) = self.token_wait.checked_sub(waited) else {
+                bail!("GitHub CLI is taking too long to return the sign-in. Check this Mac for a keychain prompt, then retry");
+            };
+            if reading.is_none() {
+                state.reading = Some(read_token(gh, &self.token)?);
+            }
+            state = read_finished.wait_timeout(state, left).unwrap().0;
         }
-        let mut command = Command::new(gh);
-        command
-            .args(["auth", "token", "--hostname", "github.com"])
-            .env("GH_PROMPT_DISABLED", "1");
-        let output = run(&mut command, None, Duration::from_secs(15))?;
-        let token = output.text.trim();
-        if !output.ok || token.is_empty() || token.contains(char::is_whitespace) {
-            *cached = None;
-            bail!(AUTH_MISSING);
-        }
-        *cached = Some((token.to_owned(), Instant::now()));
-        Ok(token.to_owned())
     }
+}
+
+/// Runs `gh auth token` on its own thread, so that it finishes even when no request waits for it
+/// any more. Returns when the read started.
+fn read_token(gh: &Path, shared: &Arc<(Mutex<Token>, Condvar)>) -> Result<Instant> {
+    let mut command = Command::new(gh);
+    command
+        .args(["auth", "token", "--hostname", "github.com"])
+        .env("GH_PROMPT_DISABLED", "1");
+    let shared = Arc::clone(shared);
+    let started = Instant::now();
+    let read = move || {
+        let result = run(&mut command, None, TOKEN_LIMIT).and_then(|output| {
+            let token = output.text.trim();
+            let valid = output.ok && !token.is_empty() && !token.contains(char::is_whitespace);
+            ensure!(valid, AUTH_MISSING);
+            Ok(token.to_owned())
+        });
+        let (token, read_finished) = &*shared;
+        let result = result.map_err(|error| format!("{error:#}"));
+        token.lock().unwrap().finish(started, result);
+        read_finished.notify_all();
+    };
+    // `thread::spawn` would panic on failure, and the caller holds the lock.
+    thread::Builder::new()
+        .spawn(read)
+        .context("Could not start reading the GitHub sign-in")?;
+    Ok(started)
 }
 
 fn failure_message(failure: &Failure) -> &'static str {
@@ -366,9 +443,121 @@ fn scope_list(value: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{failure_message, Api, Failure};
-    use std::{io::Write, net::TcpListener, thread};
+    use super::{failure_message, Api, Failure, TOKEN_LOST, TOKEN_TTL};
+    use crate::activity::parallel_reads;
+    use std::{
+        fs,
+        io::Write,
+        net::TcpListener,
+        os::unix::fs::PermissionsExt,
+        path::{Path, PathBuf},
+        thread,
+        time::{Duration, Instant},
+    };
     use ureq::Proxy;
+
+    /// Runs `first` for the first read. Every later read finds a second account, as if the account
+    /// had been switched right after the first read started.
+    fn fake_gh(root: &Path, first: &str) -> PathBuf {
+        let gh = root.join("gh");
+        let script = format!(
+            r#"#!/bin/sh
+cd "${{0%/*}}"
+answer='echo second-token'
+[ -e reads ] || answer='{first}'
+echo started >> reads
+eval "$answer"
+status=$?
+echo finished >> reads
+exit $status
+"#
+        );
+        fs::write(&gh, script).unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        gh
+    }
+
+    #[test]
+    fn simultaneous_requests_share_one_slow_read_and_one_wait() {
+        let root = tempfile::tempdir().unwrap();
+        let gh = fake_gh(root.path(), "sleep 2; echo first-token");
+        let mut api = Api::without_proxy("http://127.0.0.1:0");
+        api.token_wait = Duration::from_millis(500);
+        let asked = Instant::now();
+        // Eight at a time, so there are three batches, as when a page covers many repositories.
+        let answers = parallel_reads(&[(); 24], |_| api.token(&gh, false));
+        let waited = asked.elapsed();
+        assert!(waited < api.token_wait * 2, "waited {waited:?}");
+        for answer in answers {
+            let error = answer.unwrap_err().to_string();
+            assert!(error.contains("taking too long"), "{error}");
+        }
+        // The read was left to finish, and later requests get its token as soon as it arrives.
+        api.token_wait = Duration::from_secs(10);
+        for answer in parallel_reads(&[(); 8], |_| api.token(&gh, false)) {
+            assert_eq!(answer.unwrap(), "first-token");
+        }
+        assert!(asked.elapsed() < api.token_wait);
+        let reads = fs::read_to_string(root.path().join("reads")).unwrap();
+        assert_eq!(reads, "started\nfinished\n");
+    }
+
+    #[test]
+    fn fresh_checks_never_accept_a_read_from_before_an_account_switch() {
+        let root = tempfile::tempdir().unwrap();
+        let gh = fake_gh(root.path(), "sleep 2; echo first-token");
+        let mut api = Api::without_proxy("http://127.0.0.1:0");
+        api.token_wait = Duration::from_millis(100);
+        assert!(api.token(&gh, false).is_err());
+        // The first account's read is still running.
+        api.token_wait = Duration::from_secs(10);
+        for answer in parallel_reads(&[(); 8], |_| api.token(&gh, true)) {
+            assert_eq!(answer.unwrap(), "second-token");
+        }
+        assert_eq!(api.token(&gh, false).unwrap(), "second-token");
+        // The checks shared one read, which waited for the first one to finish.
+        let reads = fs::read_to_string(root.path().join("reads")).unwrap();
+        assert_eq!(reads, "started\nfinished\nstarted\nfinished\n");
+    }
+
+    #[test]
+    fn requests_waiting_for_a_failed_read_share_its_failure() {
+        let root = tempfile::tempdir().unwrap();
+        let gh = fake_gh(root.path(), "sleep 1; false");
+        let api = Api::without_proxy("http://127.0.0.1:0");
+        for answer in parallel_reads(&[(); 8], |_| api.token(&gh, false)) {
+            let error = answer.unwrap_err().to_string();
+            assert!(error.contains("mactions auth login"), "{error}");
+        }
+        let reads = fs::read_to_string(root.path().join("reads")).unwrap();
+        assert_eq!(reads, "started\nfinished\n");
+        // Signing in again works at once.
+        assert_eq!(api.token(&gh, false).unwrap(), "second-token");
+    }
+
+    #[test]
+    fn a_token_expires_a_minute_after_its_read_started() {
+        let root = tempfile::tempdir().unwrap();
+        let gh = fake_gh(root.path(), "echo first-token");
+        let api = Api::without_proxy("http://127.0.0.1:0");
+        assert_eq!(api.token(&gh, false).unwrap(), "first-token");
+        assert_eq!(api.token(&gh, false).unwrap(), "first-token");
+        api.token.0.lock().unwrap().last.as_mut().unwrap().started -= TOKEN_TTL;
+        assert_eq!(api.token(&gh, false).unwrap(), "second-token");
+    }
+
+    #[test]
+    fn a_lost_read_neither_blocks_nor_replaces_a_later_one() {
+        let root = tempfile::tempdir().unwrap();
+        let gh = fake_gh(root.path(), "echo first-token");
+        let api = Api::without_proxy("http://127.0.0.1:0");
+        let lost = Instant::now() - TOKEN_LOST;
+        api.token.0.lock().unwrap().reading = Some(lost);
+        assert_eq!(api.token(&gh, false).unwrap(), "first-token");
+        let late = Ok("late-token".into());
+        api.token.0.lock().unwrap().finish(lost, late);
+        assert_eq!(api.token(&gh, false).unwrap(), "first-token");
+    }
 
     #[test]
     fn an_unreachable_socks_proxy_fails_instead_of_connecting_directly() {

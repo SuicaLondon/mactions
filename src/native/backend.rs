@@ -87,7 +87,7 @@ impl Backend for Native {
             None => format!("/repos/{repository}/actions/jobs/{job_id}/logs"),
         };
         // gh 2.97.0 and later refuse to print logs with terminal colors unless this flag is
-        // passed. Earlier releases, including the bundled 2.96.0, reject it as unknown.
+        // passed. Earlier releases, which Homebrew and development builds may use, reject it.
         let flag = "--allow-escape-sequences";
         let known = run(
             Command::new(&self.gh).args(["api", flag, "--help"]),
