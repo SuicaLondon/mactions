@@ -187,6 +187,44 @@ pub(super) fn service_pid(text: &str) -> Option<i32> {
         .filter(|pid| *pid > 0)
 }
 
+/// The value of `name` in the environment launchd gave a loaded service, read from the text
+/// of `launchctl print`. launchd keeps that environment until the service is unloaded.
+pub(super) fn service_variable<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.lines()
+        .skip_while(|line| line.trim() != "environment = {")
+        .skip(1)
+        .take_while(|line| line.trim() != "}")
+        .find_map(|line| line.trim_start().strip_prefix(name)?.strip_prefix(" => "))
+}
+
+/// A point in time as seconds and nanoseconds since 1970, which is how macOS reports both a
+/// process's start and a file's change.
+pub(super) type Moment = (i64, i64);
+
+/// When a process started, while it still exists.
+pub(super) fn process_start(pid: i32) -> Option<Moment> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the pointer and size describe `info`, and proc_pidinfo writes only within it.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    (written == size).then(|| {
+        // SAFETY: proc_pidinfo returns the full size only after filling the whole record.
+        let info = unsafe { info.assume_init() };
+        (
+            info.pbi_start_tvsec as i64,
+            info.pbi_start_tvusec as i64 * 1000,
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +235,47 @@ mod tests {
             process_snapshot(Command::new("/usr/bin/head").args(["-c", "3000000", "/dev/zero"]))
                 .unwrap_err();
         assert!(error.to_string().contains("full process list"));
+    }
+
+    #[test]
+    fn launchd_reports_the_environment_a_loaded_service_was_given() {
+        // The layout of `launchctl print` for a LaunchAgent, with fixture values.
+        let text = "gui/1000/actions.runner.example-build.fixture-1 = {\n\
+            \tstate = running\n\
+            \tinherited environment = {\n\
+            \t\tACTIONS_RUNNER_HOOK_JOB_STARTED => /inherited/not-this.sh\n\
+            \t}\n\
+            \tdefault environment = {\n\
+            \t\tPATH => /usr/bin:/bin:/usr/sbin:/sbin\n\
+            \t}\n\
+            \tenvironment = {\n\
+            \t\tPATH => /usr/bin:/bin\n\
+            \t\tACTIONS_RUNNER_HOOK_JOB_STARTED => /Users/Shared/mactions-1000/mask-job-logs.sh\n\
+            \t\tACTIONS_RUNNER_SVC => 1\n\
+            \t}\n\
+            \truns = 1\n\
+            \tpid = 4242\n\
+            }\n";
+        assert_eq!(
+            service_variable(text, "ACTIONS_RUNNER_HOOK_JOB_STARTED"),
+            Some("/Users/Shared/mactions-1000/mask-job-logs.sh")
+        );
+        assert_eq!(service_variable(text, "ACTIONS_RUNNER_SVC"), Some("1"));
+        // A name that only starts like another one is a different variable.
+        assert_eq!(service_variable(text, "ACTIONS_RUNNER"), None);
+        assert_eq!(service_variable(text, "runs"), None);
+        assert_eq!(service_pid(text), Some(4242));
+    }
+
+    #[test]
+    fn a_running_process_reports_when_it_started() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let (started, _) = process_start(std::process::id() as i32).unwrap();
+        assert!(started <= now && started > now - 3600, "{started} {now}");
+        // Process IDs stop well below this one.
+        assert_eq!(process_start(i32::MAX), None);
     }
 }

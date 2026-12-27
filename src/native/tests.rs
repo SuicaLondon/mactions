@@ -6,7 +6,7 @@ use super::{
 };
 use crate::core::{Backend, Runner};
 use serde_json::json;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -331,9 +331,10 @@ fn installed_runner(root: &TempDir) -> Runner {
 #[test]
 fn service_environment_names_a_masking_hook_outside_the_home_folder() {
     let (root, native) = masking_fixture("fixture-account", "Fixtures-MacBook-Pro", &[]);
+    let runner = installed_runner(&root);
     let mut environment = plist::Dictionary::new();
     environment.insert("ACTIONS_RUNNER_SVC".into(), "1".into());
-    native.set_job_hook(&mut environment);
+    native.set_job_hook(&runner, &mut environment);
     let hook = hook_folder(&root).join("mask-job-logs.sh");
     assert_eq!(hook_variable(&environment), hook.to_str());
     for private in [hook_folder(&root), hook.clone()] {
@@ -347,9 +348,25 @@ fn service_environment_names_a_masking_hook_outside_the_home_folder() {
     }
     assert_eq!(environment.len(), 2);
     // A later start rewrites the same hook rather than adding another.
-    native.set_job_hook(&mut environment);
+    native.set_job_hook(&runner, &mut environment);
     assert_eq!(hook_variable(&environment), hook.to_str());
     assert_eq!(fs::read_dir(hook_folder(&root)).unwrap().count(), 1);
+}
+
+/// What the hook prints when the runner starts it for a job of `repository`.
+fn hook_output(root: &TempDir, shell: &str, repository: &str, debug: bool) -> Vec<String> {
+    let mut command = Command::new(shell);
+    // The runner starts a hook with `bash -e`, or `sh -e` when bash is missing.
+    command
+        .arg("-e")
+        .arg(hook_folder(root).join("mask-job-logs.sh"))
+        .env("GITHUB_REPOSITORY", repository)
+        .env_remove("RUNNER_DEBUG");
+    if debug {
+        command.env("RUNNER_DEBUG", "1");
+    }
+    let output = checked(&mut command, 10).unwrap();
+    output.lines().map(str::to_owned).collect()
 }
 
 #[test]
@@ -359,19 +376,18 @@ fn masking_hook_registers_the_home_folder_and_distinctive_names() {
         "Fixtures-MacBook-Pro",
         &["Fixtures-MacBook-Pro", "Fixture's Mac 100%"],
     );
-    native.set_job_hook(&mut plist::Dictionary::new());
-    let hook = hook_folder(&root).join("mask-job-logs.sh");
-    // The runner starts a hook with `bash -e`, or `sh -e` when bash is missing.
+    native.set_job_hook(&installed_runner(&root), &mut plist::Dictionary::new());
     for shell in ["/bin/bash", "/bin/sh"] {
-        let output = checked(Command::new(shell).arg("-e").arg(&hook), 10).unwrap();
-        let lines: Vec<_> = output.lines().collect();
+        // A quoting slip would leave a script that runs and registers the wrong masks.
+        let hook = hook_folder(&root).join("mask-job-logs.sh");
+        checked(Command::new(shell).arg("-n").arg(hook), 10).unwrap();
+        let lines = hook_output(&root, shell, "example/build", false);
         assert!(!lines[0].starts_with("::"), "{}", lines[0]);
         assert_eq!(
             lines[1..],
             [
                 "::add-mask::/Users/fixture-account",
                 "::add-mask::fixture-account",
-                "::add-mask::Fixtures-MacBook-Pro",
                 // The runner decodes %25 back to a percent sign.
                 "::add-mask::Fixture's Mac 100%25",
             ]
@@ -380,10 +396,62 @@ fn masking_hook_registers_the_home_folder_and_distinctive_names() {
 }
 
 #[test]
+fn masking_hook_leaves_the_machine_name_the_runner_already_printed() {
+    let (root, native) = masking_fixture(
+        "fixture-account",
+        "Fixtures-MacBook-Pro",
+        &["fixtures-macbook-pro", "Fixture Studio"],
+    );
+    native.set_job_hook(&installed_runner(&root), &mut plist::Dictionary::new());
+    // "Set up job" prints the machine name before the hook runs. A mask for it would hide
+    // nothing, and the runner drops job outputs and environment URLs that contain a mask.
+    let lines = hook_output(&root, "/bin/sh", "example/build", false);
+    assert_eq!(
+        lines[1..],
+        [
+            "::add-mask::/Users/fixture-account",
+            "::add-mask::fixture-account",
+            "::add-mask::Fixture Studio",
+        ]
+    );
+}
+
+#[test]
+fn masking_hook_skips_a_name_the_repository_already_shows() {
+    let (root, native) = masking_fixture("fixture-account", "Mac-mini", &["Fixture Studio"]);
+    native.set_job_hook(&installed_runner(&root), &mut plist::Dictionary::new());
+    for shell in ["/bin/bash", "/bin/sh"] {
+        // An account named like the repository's owner is public on GitHub already, and values
+        // such as `ghcr.io/OWNER/app` must survive. The home folder path stays masked.
+        let lines = hook_output(&root, shell, "Fixture-Account/site", false);
+        assert_eq!(
+            lines[1..],
+            [
+                "::add-mask::/Users/fixture-account",
+                "::add-mask::Fixture Studio",
+            ]
+        );
+    }
+}
+
+#[test]
+fn masking_hook_says_when_step_debug_logging_ran_ahead_of_it() {
+    let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+    native.set_job_hook(&installed_runner(&root), &mut plist::Dictionary::new());
+    for shell in ["/bin/bash", "/bin/sh"] {
+        // With step debug logging on, the runner prints its folder paths before any hook runs.
+        let lines = hook_output(&root, shell, "example/build", true);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(lines[1].contains("step debug logging is on"), "{lines:?}");
+        assert_eq!(hook_output(&root, shell, "example/build", false).len(), 3);
+    }
+}
+
+#[test]
 fn masking_hook_reads_the_real_account_from_the_user_database() {
     let (root, mut native) = masking_fixture("unused", "unused", &[]);
     native.identity = None;
-    native.set_job_hook(&mut plist::Dictionary::new());
+    native.set_job_hook(&installed_runner(&root), &mut plist::Dictionary::new());
     let hook = fs::read_to_string(hook_folder(&root).join("mask-job-logs.sh")).unwrap();
     // Whatever this account is called, its home folder is an absolute path. A failure must not
     // print the hook, which names the account that runs the tests.
@@ -394,7 +462,7 @@ fn masking_hook_reads_the_real_account_from_the_user_database() {
 fn short_or_generic_names_are_masked_only_inside_the_home_folder_path() {
     for account in ["admin", "runner", "user", "abcd"] {
         let (root, native) = masking_fixture(account, "Mac-mini-2", &["Mac mini"]);
-        native.set_job_hook(&mut plist::Dictionary::new());
+        native.set_job_hook(&installed_runner(&root), &mut plist::Dictionary::new());
         let hook = fs::read_to_string(hook_folder(&root).join("mask-job-logs.sh")).unwrap();
         let masks: Vec<_> = hook
             .lines()
@@ -441,15 +509,180 @@ fn unsafe_hook_folder_leaves_masking_off_and_says_why() {
         let mut environment = plist::Dictionary::new();
         let earlier = hook_folder(&root).join("mask-job-logs.sh");
         environment.insert(HOOK_VARIABLE.into(), earlier.to_str().unwrap().into());
-        native.set_job_hook(&mut environment);
+        native.set_job_hook(&runner, &mut environment);
         assert!(environment.is_empty());
         assert!(!earlier.exists());
         assert!(!root.path().join("elsewhere/mask-job-logs.sh").exists());
-        let warnings = native.hook_warnings(&runner, None);
+        let note = fs::read_to_string(runner.path.join(".masking-error")).unwrap();
+        assert_eq!(note, "folder");
+        let warnings = native.hook_warnings(&runner, None, None);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("cannot mask"), "{warnings:?}");
         assert!(warnings[0].contains("/shared"), "{warnings:?}");
     }
+}
+
+/// The hook folder as a start leaves it, whatever umask the tests run under.
+fn private_hook_folder(root: &TempDir) -> PathBuf {
+    let folder = hook_folder(root);
+    fs::create_dir(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    folder
+}
+
+/// Starts a runner whose hook `block` keeps from being written, then starts it again once
+/// `unblock` has run. The start must note `code` and nothing else, and the warning in between
+/// must give `advice`.
+fn reports_a_blocked_hook(block: fn(&TempDir), unblock: fn(&TempDir), code: &str, advice: &str) {
+    let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+    let runner = installed_runner(&root);
+    block(&root);
+    let mut environment = plist::Dictionary::new();
+    environment.insert("ACTIONS_RUNNER_SVC".into(), "1".into());
+    native.set_job_hook(&runner, &mut environment);
+    // The dashboard is another process, so it has only what the start left on disk.
+    let (_, dashboard) = masking_fixture("fixture-account", "Mac-mini", &[]);
+    let dashboard = Native {
+        shared: root.path().join("shared"),
+        ..dashboard
+    };
+    let warnings = dashboard.hook_warnings(&runner, None, None);
+    // Lifted before any check can fail, so that a lock never outlives the test.
+    unblock(&root);
+    // The runner still starts, with its other settings and without a hook it would fail on.
+    assert_eq!(hook_variable(&environment), None);
+    assert_eq!(environment.len(), 1);
+    // The note is a word that mactions chose, with nothing the system said about the failure.
+    let note = fs::read_to_string(runner.path.join(".masking-error")).unwrap();
+    assert_eq!(note, code);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains(advice), "{warnings:?}");
+    assert!(warnings[0].contains("/shared/mactions-"), "{warnings:?}");
+    assert!(!warnings[0].contains("os error"), "{warnings:?}");
+    // Restarting cannot help until the cause is gone, so the fix comes first.
+    assert!(
+        warnings[0].ends_with("then restart this runner."),
+        "{warnings:?}"
+    );
+
+    native.set_job_hook(&runner, &mut environment);
+    let hook = hook_folder(&root).join("mask-job-logs.sh");
+    assert_eq!(hook_variable(&environment), hook.to_str());
+    assert!(hook.is_file());
+    assert!(!runner.path.join(".masking-error").exists());
+    let warnings = dashboard.hook_warnings(&runner, hook_variable(&environment), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_read_only_hook_folder_is_reported_instead_of_another_restart() {
+    // A folder this account owns but cannot write to is safe to run from and no use to a start.
+    reports_a_blocked_hook(
+        |root| {
+            let folder = private_hook_folder(root);
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
+        },
+        |root| fs::set_permissions(hook_folder(root), fs::Permissions::from_mode(0o700)).unwrap(),
+        "read-only",
+        "takes no new files from this account. Make it writable",
+    );
+}
+
+#[test]
+fn a_read_only_hook_folder_keeps_the_script_it_already_holds() {
+    let (root, mut native) = masking_fixture("fixture-account", "Mac-mini", &["Fixture Studio"]);
+    let runner = installed_runner(&root);
+    let mut environment = plist::Dictionary::new();
+    native.set_job_hook(&runner, &mut environment);
+    let hook = hook_folder(&root).join("mask-job-logs.sh");
+    let script = fs::read_to_string(&hook).unwrap();
+    fs::set_permissions(hook_folder(&root), fs::Permissions::from_mode(0o500)).unwrap();
+
+    // The next start has nothing new to write, so it keeps the hook and masking stays on.
+    native.set_job_hook(&runner, &mut environment);
+    assert_eq!(hook_variable(&environment), hook.to_str());
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    // After the Mac is renamed the script would say something else, and an old one does not
+    // stand in for it.
+    native.identity.as_mut().unwrap().device_names = vec!["Renamed Studio".into()];
+    native.set_job_hook(&runner, &mut environment);
+    assert_eq!(hook_variable(&environment), None);
+    assert_eq!(fs::read_to_string(&hook).unwrap(), script);
+    let warnings = native.hook_warnings(&runner, None, None);
+    fs::set_permissions(hook_folder(&root), fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        warnings[0].contains("takes no new files from this account"),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_hook_that_cannot_be_replaced_is_reported_without_what_the_system_said() {
+    // The folder is fine, and something that a rename cannot replace sits where the hook goes.
+    reports_a_blocked_hook(
+        |root| fs::create_dir_all(private_hook_folder(root).join("mask-job-logs.sh/kept")).unwrap(),
+        |root| fs::remove_dir_all(hook_folder(root).join("mask-job-logs.sh")).unwrap(),
+        "other",
+        "Check that this account can create and replace files in",
+    );
+}
+
+#[test]
+fn a_locked_hook_is_reported_as_a_change_that_macos_refused() {
+    // The Locked box in Finder sets this flag. The folder takes new files, and the script in
+    // it cannot be replaced.
+    reports_a_blocked_hook(
+        |root| {
+            let hook = private_hook_folder(root).join("mask-job-logs.sh");
+            fs::write(&hook, "#!/bin/sh\n").unwrap();
+            checked(Command::new("/usr/bin/chflags").arg("uchg").arg(hook), 10).unwrap();
+        },
+        |root| {
+            let hook = hook_folder(root).join("mask-job-logs.sh");
+            checked(Command::new("/usr/bin/chflags").arg("nouchg").arg(hook), 10).unwrap();
+        },
+        "denied",
+        "Check the permissions and locks on that folder and on the script in it",
+    );
+}
+
+#[test]
+fn a_start_that_found_no_safe_hook_folder_leaves_advice_for_when_it_is_gone() {
+    let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+    let runner = installed_runner(&root);
+    // A file has the hook folder's name when the runner starts.
+    fs::write(hook_folder(&root), "").unwrap();
+    native.set_job_hook(&runner, &mut plist::Dictionary::new());
+    let note = fs::read_to_string(runner.path.join(".masking-error")).unwrap();
+    assert_eq!(note, "folder");
+    // While the file is there, the dashboard sees for itself what is wrong.
+    let warnings = native.hook_warnings(&runner, None, None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("is not a folder that only this account can change"),
+        "{warnings:?}"
+    );
+    // Once it is gone, only the note says that the last start wrote no script.
+    fs::remove_file(hook_folder(&root)).unwrap();
+    let warnings = native.hook_warnings(&runner, None, None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("could not write its masking script when the runner started. Make "),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[0]
+            .ends_with("a folder that only this account can change, then restart this runner."),
+        "{warnings:?}"
+    );
+
+    let mut environment = plist::Dictionary::new();
+    native.set_job_hook(&runner, &mut environment);
+    assert!(!runner.path.join(".masking-error").exists());
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]
@@ -458,24 +691,365 @@ fn an_administrators_own_hook_is_never_replaced() {
     let runner = installed_runner(&root);
     let mut environment = plist::Dictionary::new();
     environment.insert(HOOK_VARIABLE.into(), "/opt/ci/job-started.sh".into());
-    native.set_job_hook(&mut environment);
+    native.set_job_hook(&runner, &mut environment);
     assert_eq!(hook_variable(&environment), Some("/opt/ci/job-started.sh"));
     assert!(!hook_folder(&root).exists());
-    let warnings = native.hook_warnings(&runner, hook_variable(&environment));
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
     assert!(warnings[0].contains("own configuration sets ACTIONS_RUNNER_HOOK_JOB_STARTED"));
 
     // The runner loads `.env` over the service environment, so a hook named there wins too.
     let dot_env = format!("LANG=en_US.UTF-8\n{HOOK_VARIABLE}=/opt/ci/job-started.sh\n");
     fs::write(runner.path.join(".env"), &dot_env).unwrap();
     let mut environment = plist::Dictionary::new();
-    native.set_job_hook(&mut environment);
+    native.set_job_hook(&runner, &mut environment);
     assert_eq!(
         fs::read_to_string(runner.path.join(".env")).unwrap(),
         dot_env
     );
-    let warnings = native.hook_warnings(&runner, hook_variable(&environment));
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("own configuration sets ACTIONS_RUNNER_HOOK_JOB_STARTED"));
+
+    // A line that gives the hook no value turns masking off, which is the owner's choice too.
+    // The runner also ends a line at a carriage return and reads bytes that are not UTF-8.
+    let dot_envs = [
+        format!("{HOOK_VARIABLE}=\n").into_bytes(),
+        format!("LANG=en_US.UTF-8\r{HOOK_VARIABLE}=/opt/ci/job-started.sh\r").into_bytes(),
+        [b"NOTE=caf\xe9\n".as_slice(), dot_env.as_bytes()].concat(),
+    ];
+    let reported = dot_envs.map(|dot_env| {
+        fs::write(runner.path.join(".env"), &dot_env).unwrap();
+        let mut environment = plist::Dictionary::new();
+        native.set_job_hook(&runner, &mut environment);
+        assert_eq!(fs::read(runner.path.join(".env")).unwrap(), dot_env);
+        let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
+        warnings.len() == 1 && warnings[0].contains("own configuration sets")
+    });
+    assert_eq!(reported, [true, true, true]);
+}
+
+/// What `launchctl print` says about a loaded runner service, with fixture values.
+fn launchd_report(hook: Option<&str>, pid: u32) -> String {
+    let hook = hook
+        .map(|path| format!("\t\t{HOOK_VARIABLE} => {path}\n"))
+        .unwrap_or_default();
+    format!(
+        "gui/1000/actions.runner.example-build.fixture-1 = {{\n\
+         \tstate = running\n\
+         \tenvironment = {{\n\
+         \t\tPATH => /usr/bin:/bin\n\
+         {hook}\t}}\n\
+         \tpid = {pid}\n\
+         }}\n"
+    )
+}
+
+/// A runner service's plist, which names `hook` when there is one.
+fn service_file(root: &TempDir, hook: Option<&str>) -> PathBuf {
+    let mut environment = plist::Dictionary::new();
+    environment.insert("PATH".into(), "/usr/bin:/bin".into());
+    if let Some(hook) = hook {
+        environment.insert(HOOK_VARIABLE.into(), hook.into());
+    }
+    let mut service = plist::Dictionary::new();
+    service.insert(
+        "EnvironmentVariables".into(),
+        plist::Value::Dictionary(environment),
+    );
+    let path = root.path().join("service.plist");
+    plist::Value::Dictionary(service)
+        .to_file_xml(&path)
+        .unwrap();
+    path
+}
+
+#[test]
+fn warnings_follow_what_launchd_loaded_rather_than_the_plist() {
+    let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+    let runner = installed_runner(&root);
+    let mut environment = plist::Dictionary::new();
+    native.set_job_hook(&runner, &mut environment);
+    let hook = hook_variable(&environment).unwrap().to_owned();
+    // Stands in for the runner: a process that began after its folder last changed.
+    let mut process = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let loaded = |hook| Ok(Some(launchd_report(hook, process.id())));
+    let report = |in_the_plist, launchd: anyhow::Result<Option<String>>| {
+        let plist = service_file(&root, in_the_plist);
+        let warnings = native.service_warnings(&runner, &plist, launchd);
+        match warnings.as_slice() {
+            [] => "masked".to_owned(),
+            [only] if only.ends_with("Restart it to mask the name.") => "not masked".to_owned(),
+            [only] if only.contains("cannot tell") && only.contains(".env file changed") => {
+                "cannot tell until a restart".to_owned()
+            }
+            [only] if only.contains("cannot tell") && only.contains("could not inspect") => {
+                "cannot tell".to_owned()
+            }
+            other => format!("{other:?}"),
+        }
+    };
+    let reported = [
+        // The plist was edited while the runner runs. launchd keeps what it loaded.
+        report(None, loaded(Some(&hook))),
+        report(Some(&hook), loaded(None)),
+        // Nothing is loaded, and the next start begins from the plist.
+        report(Some(&hook), Ok(None)),
+        report(None, Ok(None)),
+        // launchd gave no answer, and saying nothing would read as masked.
+        report(Some(&hook), Err(anyhow::anyhow!("no answer"))),
+        // `.env` changes after that process began, so it no longer says what the runner read.
+        {
+            fs::write(runner.path.join(".env"), "LANG=en_US.UTF-8\n").unwrap();
+            report(Some(&hook), loaded(Some(&hook)))
+        },
+    ];
+    process.kill().unwrap();
+    process.wait().unwrap();
+    assert_eq!(
+        reported,
+        [
+            "masked",
+            "not masked",
+            "masked",
+            "not masked",
+            "cannot tell",
+            "cannot tell until a restart"
+        ]
+    );
+}
+
+#[test]
+fn warnings_follow_what_the_running_runner_loaded_from_dot_env() {
+    const PLAIN: &str = "LANG=en_US.UTF-8\n";
+    const OWN_HOOK: &str = "LANG=en_US.UTF-8\nACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ci/hook.sh\n";
+    /// What is done, the `.env` the runner started with, and how to do it.
+    type Change = (&'static str, &'static str, fn(&Path));
+    // Each change is made while the runner runs. The runner read `.env` once, as it started,
+    // so it keeps the hook it had: an administrator's in every case but the second.
+    let changes: [Change; 6] = [
+        ("hook line removed", OWN_HOOK, |dot_env| {
+            fs::write(dot_env, PLAIN).unwrap()
+        }),
+        ("hook line added", PLAIN, |dot_env| {
+            fs::write(dot_env, OWN_HOOK).unwrap()
+        }),
+        // A replacement keeps the modification time it arrived with.
+        ("file replaced by an older one", OWN_HOOK, |dot_env| {
+            let older = dot_env.with_extension("older");
+            fs::write(&older, PLAIN).unwrap();
+            let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+            let file = fs::File::options().write(true).open(&older).unwrap();
+            file.set_modified(long_ago).unwrap();
+            fs::rename(&older, dot_env).unwrap();
+            assert_eq!(fs::metadata(dot_env).unwrap().mtime(), 1_600_000_000);
+        }),
+        ("file removed", OWN_HOOK, |dot_env| {
+            fs::remove_file(dot_env).unwrap()
+        }),
+        // No account can read the file now, and a runner that starts cannot either.
+        ("made unreadable", OWN_HOOK, |dot_env| {
+            fs::set_permissions(dot_env, fs::Permissions::from_mode(0o000)).unwrap()
+        }),
+        ("made unreadable and readable again", OWN_HOOK, |dot_env| {
+            fs::set_permissions(dot_env, fs::Permissions::from_mode(0o000)).unwrap();
+            fs::set_permissions(dot_env, fs::Permissions::from_mode(0o644)).unwrap();
+        }),
+    ];
+    let reported = changes.map(|(change, at_start, apply)| {
+        let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+        let runner = installed_runner(&root);
+        let mut environment = plist::Dictionary::new();
+        native.set_job_hook(&runner, &mut environment);
+        let dot_env = runner.path.join(".env");
+        fs::write(&dot_env, at_start).unwrap();
+        apply(&dot_env);
+        // Only the folder records that a file was removed from it.
+        let found = fs::metadata(&dot_env)
+            .or_else(|_| fs::metadata(&runner.path))
+            .unwrap();
+        let changed = (found.ctime(), found.ctime_nsec());
+        let report = |started| {
+            let warnings = native.hook_warnings(&runner, hook_variable(&environment), started);
+            match warnings.as_slice() {
+                [] => "masked".to_owned(),
+                [only] if only.contains("cannot read the runner's .env file") => {
+                    "cannot tell until the file can be read".to_owned()
+                }
+                [only] if only.contains("cannot tell") && only.contains(".env file changed") => {
+                    "cannot tell until a restart".to_owned()
+                }
+                [only] if only.contains("cannot tell") && only.contains("Put an empty .env") => {
+                    "cannot tell until the file is back".to_owned()
+                }
+                [only] if only.contains("own configuration sets") => "own hook".to_owned(),
+                other => format!("{other:?}"),
+            }
+        };
+        // First while the runner that started before the change still runs, then after the
+        // restart that loads the file.
+        let restarted = (changed.0, changed.1 + 1);
+        (change, report(Some(changed)), report(Some(restarted)))
+    });
+    let cannot_tell = || "cannot tell until a restart".to_owned();
+    assert_eq!(
+        reported,
+        [
+            ("hook line removed", cannot_tell(), "masked".to_owned()),
+            ("hook line added", cannot_tell(), "own hook".to_owned()),
+            (
+                "file replaced by an older one",
+                cannot_tell(),
+                "masked".to_owned()
+            ),
+            // A restart alone would settle this only until the runner next changes its folder.
+            (
+                "file removed",
+                "cannot tell until the file is back".to_owned(),
+                "masked".to_owned()
+            ),
+            // A restart alone settles nothing here, so the file comes first.
+            (
+                "made unreadable",
+                "cannot tell until the file can be read".to_owned(),
+                "cannot tell until the file can be read".to_owned()
+            ),
+            (
+                "made unreadable and readable again",
+                cannot_tell(),
+                "own hook".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_dot_env_that_cannot_be_read_never_passes_for_one_without_a_hook() {
+    const PLAIN: &str = "LANG=en_US.UTF-8\n";
+    const OWN_HOOK: &str = "LANG=en_US.UTF-8\nACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ci/hook.sh\n";
+    const OWN_HOOK_WARNING: &str = "mactions does not mask this Mac's account name in this runner's job logs on GitHub, because the runner's own configuration sets ACTIONS_RUNNER_HOOK_JOB_STARTED.";
+    const CANNOT_READ_WARNING: &str = "mactions cannot tell whether this runner masks its job logs, because it cannot read the runner's .env file. Make .env a plain UTF-8 text file of at most 1 MB that this account can read, then restart this runner.";
+    /// The most that mactions reads of a `.env`, in bytes.
+    const LIMIT: usize = 1024 * 1024;
+    /// Settings of `length` bytes whose last line is an administrator's hook.
+    fn hook_at_the_end(length: usize) -> String {
+        format!("{}\n{OWN_HOOK}", "#".repeat(length - OWN_HOOK.len() - 1))
+    }
+    /// What has the name `.env` in a runner's folder, and how it got there. A job can put
+    /// anything into its runner's folder.
+    type InDotEnvsPlace = (&'static str, fn(&Path));
+    let kinds: [InDotEnvsPlace; 17] = [
+        ("no file", |_| {}),
+        ("plain settings", |dot_env| {
+            fs::write(dot_env, PLAIN).unwrap()
+        }),
+        ("administrator's hook", |dot_env| {
+            fs::write(dot_env, OWN_HOOK).unwrap()
+        }),
+        ("masking turned off", |dot_env| {
+            fs::write(dot_env, format!("{HOOK_VARIABLE}=\n")).unwrap()
+        }),
+        // A link is ordinary configuration, and the runner follows it.
+        ("link to plain settings", |dot_env| {
+            std::os::unix::fs::symlink(other_file(dot_env, PLAIN), dot_env).unwrap()
+        }),
+        ("link to an administrator's hook", |dot_env| {
+            std::os::unix::fs::symlink(other_file(dot_env, OWN_HOOK), dot_env).unwrap()
+        }),
+        // The runner does not start on a link to nothing, so that is not the same as no file.
+        ("link to nothing", |dot_env| {
+            std::os::unix::fs::symlink(dot_env.with_extension("missing"), dot_env).unwrap()
+        }),
+        // The runner reads a file that begins with one of these marks in that encoding.
+        ("hook in UTF-16 text", |dot_env| {
+            let text = OWN_HOOK.encode_utf16().flat_map(u16::to_le_bytes);
+            fs::write(
+                dot_env,
+                [0xff, 0xfe].into_iter().chain(text).collect::<Vec<_>>(),
+            )
+            .unwrap()
+        }),
+        ("hook in big-endian UTF-16 text", |dot_env| {
+            let text = OWN_HOOK.encode_utf16().flat_map(u16::to_be_bytes);
+            fs::write(
+                dot_env,
+                [0xfe, 0xff].into_iter().chain(text).collect::<Vec<_>>(),
+            )
+            .unwrap()
+        }),
+        ("hook in big-endian UTF-32 text", |dot_env| {
+            let text = OWN_HOOK.chars().flat_map(|c| u32::from(c).to_be_bytes());
+            fs::write(
+                dot_env,
+                [0, 0, 0xfe, 0xff]
+                    .into_iter()
+                    .chain(text)
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap()
+        }),
+        ("hook at the end of the largest file read", |dot_env| {
+            fs::write(dot_env, hook_at_the_end(LIMIT)).unwrap()
+        }),
+        ("hook at the end of a larger file", |dot_env| {
+            fs::write(dot_env, hook_at_the_end(LIMIT + 1)).unwrap()
+        }),
+        ("link to a larger file", |dot_env| {
+            let larger = other_file(dot_env, &hook_at_the_end(LIMIT + 1));
+            std::os::unix::fs::symlink(larger, dot_env).unwrap()
+        }),
+        ("unreadable file with a hook", |dot_env| {
+            fs::write(dot_env, OWN_HOOK).unwrap();
+            fs::set_permissions(dot_env, fs::Permissions::from_mode(0o000)).unwrap();
+        }),
+        ("named pipe", |dot_env| {
+            checked(Command::new("/usr/bin/mkfifo").arg(dot_env), 10).unwrap();
+        }),
+        ("link to a named pipe", |dot_env| {
+            let pipe = dot_env.with_extension("pipe");
+            checked(Command::new("/usr/bin/mkfifo").arg(&pipe), 10).unwrap();
+            std::os::unix::fs::symlink(pipe, dot_env).unwrap()
+        }),
+        ("folder", |dot_env| fs::create_dir(dot_env).unwrap()),
+    ];
+    let reported = kinds.map(|(kind, put)| {
+        let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+        let runner = installed_runner(&root);
+        let mut environment = plist::Dictionary::new();
+        native.set_job_hook(&runner, &mut environment);
+        let hook = hook_variable(&environment).map(str::to_owned);
+        let dot_env = runner.path.join(".env");
+        put(&dot_env);
+        // mactions only reads here, so whatever has the name stays as it is.
+        let state = |path: &Path| {
+            let found = fs::symlink_metadata(path).ok()?;
+            Some((found.ino(), found.mode(), found.ctime(), found.ctime_nsec()))
+        };
+        let before = state(&dot_env);
+        // Nothing is loaded, so the service's own hook is all that a start would add.
+        let warnings = unless_stuck(move || native.hook_warnings(&runner, hook.as_deref(), None));
+        let report = match warnings.as_deref() {
+            None => "no answer".to_owned(),
+            Some(_) if state(&dot_env) != before => "changed what was there".to_owned(),
+            Some([]) => "masked".to_owned(),
+            // Each warning is compared whole, so that nothing from the file can ride along.
+            Some([only]) if only == OWN_HOOK_WARNING => "own hook".to_owned(),
+            Some([only]) if only == CANNOT_READ_WARNING => "cannot read".to_owned(),
+            Some(other) => format!("{other:?}"),
+        };
+        (kind, report)
+    });
+    let expected = kinds.map(|(kind, _)| {
+        let report = match kind {
+            "no file" | "plain settings" | "link to plain settings" => "masked",
+            "administrator's hook"
+            | "masking turned off"
+            | "link to an administrator's hook"
+            | "hook at the end of the largest file read" => "own hook",
+            _ => "cannot read",
+        };
+        (kind, report.to_owned())
+    });
+    assert_eq!(reported, expected);
 }
 
 #[test]
@@ -483,7 +1057,7 @@ fn warnings_say_how_to_mask_the_account_and_rename_the_mac() {
     let (root, native) = masking_fixture("fixture-account", "Fixtures-MacBook-Pro", &[]);
     let runner = installed_runner(&root);
     // A service written before masking existed has no hook until the runner is restarted.
-    let warnings = native.hook_warnings(&runner, None);
+    let warnings = native.hook_warnings(&runner, None, None);
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(warnings[0].contains("Restart it to mask the name"));
     // A stopped runner publishes nothing, and its next start adds the hook.
@@ -491,27 +1065,297 @@ fn warnings_say_how_to_mask_the_account_and_rename_the_mac() {
         enabled: false,
         ..runner.clone()
     };
-    assert_eq!(native.hook_warnings(&stopped, None).len(), 1);
+    assert_eq!(native.hook_warnings(&stopped, None, None).len(), 1);
     // The runner prints the machine name before any hook runs, so only renaming hides it.
     assert!(warnings[1].contains("Fixtures-MacBook-Pro"));
     assert!(warnings[1].ends_with("sudo scutil --set HostName NAME"));
 
     let mut environment = plist::Dictionary::new();
-    native.set_job_hook(&mut environment);
-    let warnings = native.hook_warnings(&runner, hook_variable(&environment));
+    native.set_job_hook(&runner, &mut environment);
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("Fixtures-MacBook-Pro"));
 
     fs::remove_file(hook_folder(&root).join("mask-job-logs.sh")).unwrap();
-    let warnings = native.hook_warnings(&runner, hook_variable(&environment));
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
     assert!(warnings[0].contains("fail at \"Set up runner\""));
     assert!(warnings[0].contains("Restart this runner to restore it"));
 
     let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
     let runner = installed_runner(&root);
     let mut environment = plist::Dictionary::new();
-    native.set_job_hook(&mut environment);
+    native.set_job_hook(&runner, &mut environment);
     assert!(native
-        .hook_warnings(&runner, hook_variable(&environment))
+        .hook_warnings(&runner, hook_variable(&environment), None)
         .is_empty());
+}
+
+#[test]
+fn a_changed_host_name_keeps_a_warning_until_a_restart_masks_the_old_name() {
+    // The host name and the Bonjour name start out the same. The runner prints that name as
+    // "Machine name" before the script runs, so the script leaves it alone.
+    let (root, mut native) = masking_fixture(
+        "fixture-account",
+        "SampleFamily-MacBook",
+        &["SampleFamily-MacBook"],
+    );
+    let runner = installed_runner(&root);
+    let mut environment = plist::Dictionary::new();
+    native.set_job_hook(&runner, &mut environment);
+    let masks_the_name = |root: &TempDir| {
+        hook_output(root, "/bin/sh", "example/build", false)
+            .contains(&"::add-mask::SampleFamily-MacBook".to_owned())
+    };
+    assert!(!masks_the_name(&root));
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].ends_with("sudo scutil --set HostName NAME"));
+
+    // The owner follows that advice. The Bonjour name stays, and tools such as Xcode print it.
+    native.identity.as_mut().unwrap().hostname = "mac-runner".into();
+    // Before a restart the script is still the old one, so the dashboard must not go quiet.
+    assert!(!masks_the_name(&root));
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("does not cover every name"),
+        "{warnings:?}"
+    );
+    assert!(warnings[0].ends_with("Restart this runner to write the script again."));
+    // A stopped runner publishes nothing, and its next start writes the script.
+    let stopped = Runner {
+        enabled: false,
+        ..runner.clone()
+    };
+    let warnings = native.hook_warnings(&stopped, hook_variable(&environment), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    // The restart writes the script again, with the name the runner no longer prints.
+    native.set_job_hook(&runner, &mut environment);
+    assert!(masks_the_name(&root));
+    let warnings = native.hook_warnings(&runner, hook_variable(&environment), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_script_that_lacks_a_current_name_is_reported_until_a_restart() {
+    let (root, mut native) = masking_fixture("fixture-account", "Mac-mini", &["Fixture Studio"]);
+    let runner = installed_runner(&root);
+    let mut environment = plist::Dictionary::new();
+    native.set_job_hook(&runner, &mut environment);
+    let hook = hook_folder(&root).join("mask-job-logs.sh");
+    let stale = |native: &Native| {
+        let warnings = native.hook_warnings(&runner, hook.to_str(), None);
+        match warnings.as_slice() {
+            [] => false,
+            [only] if only.contains("does not cover every name") => true,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(!stale(&native));
+
+    // The Mac is renamed in System Settings while its runners keep running.
+    native.identity.as_mut().unwrap().device_names = vec!["Renamed Studio".into()];
+    assert!(stale(&native));
+    native.set_job_hook(&runner, &mut environment);
+    assert!(!stale(&native));
+    assert!(hook_output(&root, "/bin/sh", "example/build", false)
+        .contains(&"::add-mask::Renamed Studio".to_owned()));
+
+    // A link in the script's place is not this account's own file, whatever it leads to.
+    let copy = hook.with_extension("copy");
+    fs::rename(&hook, &copy).unwrap();
+    std::os::unix::fs::symlink(&copy, &hook).unwrap();
+    assert!(stale(&native));
+    native.set_job_hook(&runner, &mut environment);
+    assert!(fs::symlink_metadata(&hook).unwrap().is_file());
+    assert!(!stale(&native));
+}
+
+/// What `work` returns, or `None` when it does not return in time. A read or a write that
+/// waits on a pipe never returns.
+fn unless_stuck<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(work()));
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .ok()
+}
+
+/// What sits where a runner's failure note goes, and how it got there. A job can put anything
+/// into its runner's folder.
+type InTheNotesPlace = (&'static str, fn(&Path));
+
+/// Another file in the runner's folder, which a link or a second name can lead to.
+fn other_file(note: &Path, text: &str) -> PathBuf {
+    let other = note.with_extension("other");
+    fs::write(&other, text).unwrap();
+    other
+}
+
+/// A file as a start writes its note: this account's own, and closed to every other account.
+fn private_file(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn every_failure_code_picks_its_own_fixed_advice() {
+    // The words a start writes into the note, and what marks the advice for each.
+    let codes = [
+        ("account", "Check the account in System Settings"),
+        ("folder", "a folder that only this account can change"),
+        ("read-only", "Make it writable"),
+        ("denied", "Check the permissions and locks"),
+        ("full", "Free some space"),
+        (
+            "other",
+            "Check that this account can create and replace files",
+        ),
+    ];
+    let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+    let runner = installed_runner(&root);
+    let mut seen = vec![];
+    for (code, advice) in codes {
+        private_file(&runner.path.join(".masking-error"), code);
+        // The service names no hook, as after a start that could not write one.
+        let warnings = native.hook_warnings(&runner, None, None);
+        assert_eq!(warnings.len(), 1, "{code}: {warnings:?}");
+        let warning = warnings[0].clone();
+        assert!(
+            warning.starts_with("This runner's job logs on GitHub show this Mac's account name, because mactions could not write its masking script when the runner started. "),
+            "{code}: {warning}"
+        );
+        assert!(warning.contains(advice), "{code}: {warning}");
+        assert!(
+            warning.ends_with("then restart this runner."),
+            "{code}: {warning}"
+        );
+        assert!(!seen.contains(&warning), "{code}: {warning}");
+        seen.push(warning);
+    }
+}
+
+#[test]
+fn a_failure_note_counts_only_when_a_start_could_have_written_it() {
+    const SECRET: &str = "fixture-secret";
+    // A code that a start writes. A link or a second name must not lend one to the note.
+    const CODE: &str = "full";
+    const NO_NOTE_WARNING: &str = "This runner's job logs on GitHub show this Mac's account name. Restart it to mask the name.";
+    let notes: [InTheNotesPlace; 14] = [
+        ("code", |note| private_file(note, CODE)),
+        ("unrelated text", |note| private_file(note, SECRET)),
+        ("unknown code", |note| private_file(note, "unknown")),
+        ("code and a line break", |note| {
+            private_file(note, &format!("{CODE}\n"))
+        }),
+        ("several lines", |note| {
+            private_file(note, &format!("{SECRET}\nsecond line"))
+        }),
+        ("terminal control codes", |note| {
+            private_file(note, &format!("\u{1b}[2J{SECRET}"))
+        }),
+        ("bytes that are not text", |note| {
+            fs::write(note, [b'a', 0xff, b'b']).unwrap()
+        }),
+        ("oversized file", |note| {
+            private_file(note, &SECRET.repeat(100))
+        }),
+        ("link to a file with a code", |note| {
+            std::os::unix::fs::symlink(other_file(note, CODE), note).unwrap()
+        }),
+        ("link to a device", |note| {
+            std::os::unix::fs::symlink("/dev/null", note).unwrap()
+        }),
+        ("second name of a file with a code", |note| {
+            fs::hard_link(other_file(note, CODE), note).unwrap()
+        }),
+        ("code in a file that others can write", |note| {
+            fs::write(note, CODE).unwrap();
+            fs::set_permissions(note, fs::Permissions::from_mode(0o666)).unwrap();
+        }),
+        ("named pipe", |note| {
+            checked(Command::new("/usr/bin/mkfifo").arg(note), 10).unwrap();
+        }),
+        ("folder", |note| fs::create_dir(note).unwrap()),
+    ];
+    let shown = notes.map(|(kind, put)| {
+        let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+        let runner = installed_runner(&root);
+        put(&runner.path.join(".masking-error"));
+        let advice = format!(
+            "This runner's job logs on GitHub show this Mac's account name, because mactions could not write its masking script when the runner started. The disk that holds {} is full, or this account is over its quota there. Free some space, then restart this runner.",
+            hook_folder(&root).display()
+        );
+        // The service names no hook, as after a start that could not write one.
+        let warnings = unless_stuck(move || native.hook_warnings(&runner, None, None));
+        let shown = match warnings.as_deref() {
+            None => "no answer".to_owned(),
+            Some(warnings) if warnings.iter().any(|warning| warning.contains(SECRET)) => {
+                "the note's text".to_owned()
+            }
+            // Each warning is compared whole, so that nothing from the note can ride along.
+            Some([only]) if only == NO_NOTE_WARNING => "nothing".to_owned(),
+            Some([only]) if *only == advice => "the advice for the code".to_owned(),
+            Some(other) => format!("{other:?}"),
+        };
+        (kind, shown)
+    });
+    let expected = notes.map(|(kind, _)| match kind {
+        "code" => (kind, "the advice for the code".to_owned()),
+        _ => (kind, "nothing".to_owned()),
+    });
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn a_failure_note_replaces_what_has_its_name_and_writes_through_nothing() {
+    let in_the_way: [InTheNotesPlace; 3] = [
+        ("link to a file", |note| {
+            std::os::unix::fs::symlink(other_file(note, "kept"), note).unwrap()
+        }),
+        ("second name of a file", |note| {
+            fs::hard_link(other_file(note, "kept"), note).unwrap()
+        }),
+        ("named pipe", |note| {
+            checked(Command::new("/usr/bin/mkfifo").arg(note), 10).unwrap();
+        }),
+    ];
+    let outcomes = in_the_way.map(|(kind, put)| {
+        let (root, native) = masking_fixture("fixture-account", "Mac-mini", &[]);
+        let runner = installed_runner(&root);
+        let note = runner.path.join(".masking-error");
+        put(&note);
+        // A hook folder that refuses the script gives the start a failure to note.
+        let folder = private_hook_folder(&root);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+        let start = {
+            let runner = runner.clone();
+            move || {
+                native.set_job_hook(&runner, &mut plist::Dictionary::new());
+                native
+            }
+        };
+        let Some(native) = unless_stuck(start) else {
+            return (kind, "the start never finished".to_owned());
+        };
+        let other = fs::read_to_string(note.with_extension("other")).ok();
+        let found = fs::symlink_metadata(&note).unwrap();
+        let warnings = native.hook_warnings(&runner, None, None);
+        let outcome = if other.is_some_and(|text| text != "kept") {
+            "wrote through to the other file".to_owned()
+        } else if !found.is_file() || found.nlink() != 1 {
+            "left it in place".to_owned()
+        } else if fs::read_to_string(&note).unwrap() == "read-only"
+            && warnings.len() == 1
+            && warnings[0].contains("Make it writable")
+        {
+            "replaced by the code".to_owned()
+        } else {
+            format!("{warnings:?}")
+        };
+        (kind, outcome)
+    });
+    let expected = in_the_way.map(|(kind, _)| (kind, "replaced by the code".to_owned()));
+    assert_eq!(outcomes, expected);
 }
