@@ -53,9 +53,13 @@ A local archive and temporary-tap audit validate the checkout's implementation. 
 
 Use the upstream [service script](https://github.com/actions/runner/blob/main/src/Misc/layoutbin/darwin.svc.sh.template) and [LaunchAgent template](https://github.com/actions/runner/blob/main/src/Misc/layoutbin/actions.runner.plist.template).
 
-Build the release binary first with `npm run build` and `cargo build --release`. The test copies `target/release/mactions` and compares the assets it serves with `web/dist`. Neither `check:all` nor CI runs this test, so run it after changing the native adapter, the GitHub transport, or its fixtures.
+Build the release binary first with `npm run build` and `cargo build --release`. The test copies `target/release/mactions` and compares the assets it serves with `web/dist`. Local `check:all` does not run this test. Pull-request CI does. Run it locally for an earlier answer after changing the native adapter, the GitHub transport, or its fixtures.
 
 A server on a loopback port stands in for the GitHub REST API, and a fixture `gh` supplies the sign-in. The release binary finds that server through `MACTIONS_TEST_GITHUB_PORT`, which holds a port number and so cannot name another host. While the variable is set, mactions says so on standard error and sends no sign-in other than the fixed `fixture-token`. Left set by accident, it stops GitHub requests with an error that names it. It cannot send a real sign-in anywhere. The test checks that the fixture sign-in reaches the stand-in, and that creating a runner from a registration token, with no sign-in, reads only the public runner release.
+
+Pull-request CI runs the test in the `Check (arm64)` job after `npm run check:all`. The step builds the release binary, downloads both templates from one pinned `actions/runner` commit, checks them against the SHA-256 values recorded with that commit in `.github/workflows/ci.yml`, and runs the test. To follow a newer runner release, change the commit and both values together.
+
+The step runs only on GitHub-hosted runners. There the job runs inside the desktop session of the signed-in account, so `gui/<uid>` is a login domain that loads and removes agents, and GitHub discards the machine after the job. On 2026-12-27 a hosted `macos-15` runner with macOS 15.8.3 reported `Aqua` from `launchctl managername`. A self-hosted Mac would keep what the test changes outside its temporary folder. The test's LaunchAgent would load into that Mac's own login session, beside its runner service, and launchd would keep one more override after every run. A job on a self-hosted Mac skips the step, and the smoke test does not run for that commit.
 
 ## Historical memory baseline
 
