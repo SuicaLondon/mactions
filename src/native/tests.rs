@@ -179,6 +179,34 @@ fn log_download_failure_never_exposes_raw_cli_output() {
 }
 
 #[test]
+fn colored_job_logs_open_when_gh_requires_the_escape_sequence_flag() {
+    let (_root, native) = fixture(
+        r"case $* in
+  *--allow-escape-sequences*) printf '\033[32mpassed\033[0m\n' ;;
+  *) echo 'the response contains terminal escape sequences' >&2; exit 1 ;;
+esac",
+    );
+    assert_eq!(
+        native.job_logs("example/build", 70, None).unwrap(),
+        "\u{1b}[32mpassed\u{1b}[0m\n"
+    );
+}
+
+#[test]
+fn colored_job_logs_open_when_gh_rejects_the_escape_sequence_flag() {
+    let (_root, native) = fixture(
+        r"case $* in
+  *--allow-escape-sequences*) echo 'unknown flag: --allow-escape-sequences' >&2; exit 1 ;;
+  *) printf '\033[32mpassed\033[0m\n' ;;
+esac",
+    );
+    assert_eq!(
+        native.job_logs("example/build", 70, None).unwrap(),
+        "\u{1b}[32mpassed\u{1b}[0m\n"
+    );
+}
+
+#[test]
 fn missing_organization_scope_explains_how_to_authorize() {
     let (_root, native) = api_fixture("exit 1", |_| {
         Reply::status(
