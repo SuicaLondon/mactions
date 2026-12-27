@@ -8,6 +8,7 @@ Read this before editing JSX classes or shared CSS. ESLint and Prettier are the 
 - Compose classes with `cn` from `web/src/shared/lib/cn.ts`. Pass base strings, condition objects, and external `className` as separate arguments. Use explicit maps for variants and keep full utility names statically discoverable.
 - Keep class groups at utility boundaries and at most 80 characters, except one indivisible utility. Give each group its own string. `npm run format` applies safe splitting before Prettier sorts classes; condition-object keys and JSX attributes may need manual fixes.
 - Use inline `style` only for runtime geometry or data-driven custom properties. Pass class variables through `cn`, not string interpolation. Keep application colors in the shared theme.
+- Load images in shared CSS from a file beside the stylesheet, such as `url('./disclosure-chevron.svg')`, never from a `data:` URL. The embedded server's Content-Security-Policy allows same-origin files only. The Vite dev server does not send that policy, so a blocked image shows only in the built app.
 - `className` holds Tailwind utilities only; every class must be a theme utility or one registered with `@utility` in `src/styles/`. Mark state or test targets with `data-*` attributes (`data-wrapped`, `data-selected-runner`) or roles, not marker classes. Name class maps `…Classes` so the Tailwind rules check them.
 
 ```tsx

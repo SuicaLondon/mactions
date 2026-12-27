@@ -24,6 +24,11 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // Rust serves the app with a Content-Security-Policy that allows same-origin files only.
+    // Vite would inline small assets as data: URLs, which that policy blocks, so keep them files.
+    assetsInlineLimit: 0,
+  },
   server: {
     proxy: {
       '/api': {
