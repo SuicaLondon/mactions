@@ -36,7 +36,7 @@ Manage self-hosted GitHub Actions runners on macOS and inspect workflow activity
 ## Access and Usage
 
 - Minimize manual installation prerequisites: distribute a prebuilt Rust application with web assets and a bundled GitHub CLI, and download the official runner when creating one. Users do not need to install Rust or a separate web runtime; workflow-specific build tools remain separate prerequisites.
-- Target Apple Silicon Macs running macOS 12 or later for the current distribution. Keep Intel support outside this installation release.
+- Target Apple Silicon Macs running macOS 13 or later for the current distribution. Keep Intel support outside this installation release.
 - Provide a SHA-256-verified installer for the current account without sudo, an optional Homebrew tap, and a downloaded-archive path. Register the manager for login startup, start it immediately when a GUI login session is available, and open the dashboard unless disabled by an installer option.
 - Start the manager and previously enabled runners after the owning account logs in. Preserve manually stopped runner and manager states across updates and reboots until explicitly started again. Defer startup before login and setup for other accounts to [issue #3](https://github.com/SuicaLondon/mactions/issues/3).
 - Provide manager open, install/start/stop/restart/status, manual update/check, and uninstall commands. Use Homebrew for lifecycle, updates, and removal of Homebrew installations.

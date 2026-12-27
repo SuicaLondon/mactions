@@ -79,7 +79,8 @@ pub fn run() -> Result<()> {
     }
     std::fs::create_dir_all(&root)?;
     let root = root.canonicalize()?;
-    let manager = Arc::new(Manager::new(root.clone(), Arc::new(Native::new(root, gh)))?);
+    let native = Native::from_env(root.clone(), gh)?;
+    let manager = Arc::new(Manager::new(root, Arc::new(native))?);
     if let Some(output) = installation_command(command, &args, &manager.root)? {
         println!("{}", serde_json::to_string_pretty(&output)?);
         return Ok(());

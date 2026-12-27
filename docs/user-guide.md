@@ -4,7 +4,7 @@ A small native manager for self-hosted GitHub Actions runners on macOS, with on-
 
 ## Install for your account
 
-The distribution targets Apple Silicon and macOS 12 or later. Use a `v0.2.0` or later release for the installer command; Homebrew additionally requires its separate tap. These entry points are not available in the older `v0.1.0` release. Native macOS 12, fresh-Mac, and reboot validation remains listed in [validation](validation.md).
+The distribution targets Apple Silicon and macOS 13 or later. Use a `v0.2.0` or later release for the installer command; Homebrew additionally requires its separate tap. These entry points are not available in the older `v0.1.0` release. Native macOS 13, fresh-Mac, and reboot validation remains listed in [validation](validation.md).
 
 ```sh
 curl -fsSL https://github.com/SuicaLondon/mactions/releases/latest/download/install.sh | sh
@@ -26,6 +26,8 @@ sh install.sh --no-open
 | `--version X.Y.Z`       | Select a stable release for a new installation.                            |
 | `--archive FILE.tar.gz` | Install a downloaded bundle using its adjacent `FILE.tar.gz.sha256`.       |
 
+On macOS 12, select an older release that still supports it, such as `--version 0.3.0`.
+
 The installer keeps application releases under `~/.local/share/mactions/releases/VERSION`, with `current` and, after an update, `previous` links. Runner data remains in `~/.mactions`. It refuses conflicting manual or Homebrew installations. Rerunning the default installer for an owned installation delegates to `mactions update`; explicit archive/version options do not replace an existing managed installation.
 
 Homebrew installation, after the tap is published:
@@ -36,7 +38,7 @@ brew services start mactions
 mactions open
 ```
 
-Installing the formula alone does not start the service. `brew services start` starts it now and at login for the current account. Use the installer on macOS 12–14; those versions are outside [Homebrew's supported macOS versions](https://docs.brew.sh/Installation#macos-requirements). Homebrew manager services use the default `~/.mactions` data directory.
+Installing the formula alone does not start the service. `brew services start` starts it now and at login for the current account. Use the installer on macOS 13–14; those versions are outside [Homebrew's supported macOS versions](https://docs.brew.sh/Installation#macos-requirements). Homebrew manager services use the default `~/.mactions` data directory.
 
 ## Manager service and network access
 
@@ -84,7 +86,7 @@ Keep `mactions` and `libexec/gh` together after extracting the release archive. 
 
 Open `http://localhost:8787`. `serve` uses the saved network setting, defaulting to `127.0.0.1:8787`; `./mactions serve --bind ADDRESS:PORT` overrides it for that process. Keep a manually extracted bundle at a fixed path if registering it with `service install`.
 
-The bundled `gh` reuses the current macOS user's normal GitHub CLI configuration and credential storage, including `GH_CONFIG_DIR` and `XDG_CONFIG_HOME`. If authentication is missing or expired, use **Connect GitHub** in the web UI or run `./mactions auth login` on the host Mac. Browser authorization shows a device code and GitHub link: open it on your own computer or phone, including when managing this Mac through SSH, LAN, or Tailscale. No inbound GitHub callback is needed. A permission failure does not require logging in again; check repository Administration or organization Self-hosted runners permissions. Do not run the manager with `sudo`.
+The bundled `gh` reuses the current macOS user's normal GitHub CLI configuration and credential storage, including `GH_CONFIG_DIR` and `XDG_CONFIG_HOME`. If authentication is missing or expired, use **Connect GitHub** in the web UI or run `./mactions auth login` on the host Mac. Browser authorization shows a device code and GitHub link: open it on your own computer or phone, including when managing this Mac through SSH, LAN, or Tailscale. No inbound GitHub callback is needed. The bundled `gh` renews this sign-in automatically; if you also use a separate `gh`, it needs version 2.103.0 or later to read it. A permission failure does not require logging in again; check repository Administration or organization Self-hosted runners permissions. Do not run the manager with `sudo`.
 
 Tagged release archives are Developer ID signed and notarized; initial Gatekeeper verification requires an internet connection because a notarization ticket cannot be stapled to a bare CLI. Local `npm run package` output is unsigned. The earlier `v0.1.0` signing/notarization workflow succeeded; this does not establish fresh-Mac or older-macOS validation for `v0.2.0`. Intel releases are outside the current distribution target.
 

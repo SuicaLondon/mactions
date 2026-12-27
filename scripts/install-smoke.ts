@@ -18,6 +18,8 @@ interface Entry {
 
 const version = '0.2.0';
 const bundle = `mactions-${version}-macos-arm64`;
+const compatibility = { version, arch: 'arm64', min_macos: 13 };
+const installer = path.join(repo, 'install.sh');
 const fixture = `#!/bin/sh
 if [ "$1" = --version ]; then printf 'mactions ${version}\\n'; exit 0; fi
 printf '%s\\n' "$*" >> "$HOME/manager-actions"
@@ -49,16 +51,14 @@ function archive(
   extra: Entry[] = [],
   manager = fixture,
   githubCli = '#!/bin/sh\nexit 0\n',
+  manifest: object = compatibility,
 ) {
   const entries: Entry[] = [
     { name: `${bundle}/`, type: '5' },
     { name: `${bundle}/mactions`, content: manager },
     { name: `${bundle}/libexec/`, type: '5' },
     { name: `${bundle}/libexec/gh`, content: githubCli },
-    {
-      name: `${bundle}/manifest.json`,
-      content: JSON.stringify({ version, arch: 'arm64', min_macos: 12 }),
-    },
+    { name: `${bundle}/manifest.json`, content: JSON.stringify(manifest) },
     ...extra,
   ];
   const file = path.join(directory, `${name}.tar.gz`);
@@ -71,9 +71,27 @@ function archive(
   return file;
 }
 
-function install(home: string, args: string[], shell = '/bin/zsh') {
+// Copies the installer so that it sees macOS 12 and downloads from the given directory.
+function installerOnMacos12(releases: string) {
+  let source = fs.readFileSync(installer, 'utf8');
+  for (const [command, script] of [
+    ['/usr/bin/sw_vers', 'echo 12.7.6'],
+    // Called with other options, then URL -o FILE.
+    ['/usr/bin/curl', 'while [ "$#" -gt 3 ]; do shift; done\ncp "${0%/*}/${1##*/}" "$3"'],
+  ] as const) {
+    assert(source.includes(command));
+    const stub = path.join(releases, path.basename(command));
+    fs.writeFileSync(stub, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    source = source.replace(command, `'${stub}'`);
+  }
+  const copy = path.join(releases, 'install.sh');
+  fs.writeFileSync(copy, source);
+  return copy;
+}
+
+function install(home: string, args: string[], { shell = '/bin/zsh', script = installer } = {}) {
   fs.mkdirSync(home, { recursive: true });
-  return spawnSync('/bin/sh', [path.join(repo, 'install.sh'), ...args], {
+  return spawnSync('/bin/sh', [script, ...args], {
     encoding: 'utf8',
     env: { ...process.env, HOME: home, SHELL: shell, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
     timeout: 20_000,
@@ -88,6 +106,12 @@ function success(result: ReturnType<typeof install>) {
   );
 }
 
+function rejection(home: string, message: RegExp, result: ReturnType<typeof install>) {
+  assert.notEqual(result.status, 0, `${path.basename(home)} was accepted`);
+  assert.match(result.stderr, message);
+  assert.deepEqual(fs.readdirSync(home), []);
+}
+
 function actions(home: string) {
   const file = path.join(home, 'manager-actions');
   if (!fs.existsSync(file)) return [];
@@ -99,7 +123,7 @@ function main() {
     console.log('SKIP: Installer smoke tests require an Apple Silicon Mac.');
     return;
   }
-  execFileSync('/bin/sh', ['-n', path.join(repo, 'install.sh')]);
+  execFileSync('/bin/sh', ['-n', installer]);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mactions-install-smoke-'));
   try {
     const valid = archive(root, 'valid');
@@ -121,6 +145,25 @@ function main() {
       assert.notEqual(result.status, 0, `${name} was accepted`);
       assert.match(result.stderr, /version does not match|GitHub CLI could not run/);
       assert.deepEqual(fs.readdirSync(unusableHome), []);
+    }
+
+    const invalid = /compatibility manifest does not match/;
+    for (const [name, minimum, message] of [
+      ['newer-minimum', 99, /This release requires macOS 99 or later/],
+      ['missing-minimum', undefined, invalid],
+      ['null-minimum', null, invalid],
+      ['boolean-minimum', true, invalid],
+      ['text-minimum', '13', invalid],
+      ['array-minimum', [13], invalid],
+      ['fractional-minimum', 13.5, invalid],
+      ['oversized-minimum', 1e20, invalid],
+      ['zero-minimum', 0, invalid],
+      ['negative-minimum', -1, invalid],
+    ] as const) {
+      const manifest = { ...compatibility, min_macos: minimum };
+      const release = archive(root, name, [], fixture, undefined, manifest);
+      const home = path.join(root, name);
+      rejection(home, message, install(home, ['--archive', release, '--no-start']));
     }
 
     for (const [name, entry] of [
@@ -173,9 +216,27 @@ function main() {
       assert.deepEqual(actions(browserHome), ['service install', 'service start']);
     }
     const bashHome = path.join(root, 'bash');
-    success(install(bashHome, ['--archive', valid, '--no-start'], '/bin/bash'));
+    success(install(bashHome, ['--archive', valid, '--no-start'], { shell: '/bin/bash' }));
     assert(fs.existsSync(path.join(bashHome, '.bash_profile')));
     assert(!fs.existsSync(path.join(bashHome, '.zshrc')));
+
+    // On macOS 12, the minimum in each release decides, whether it is downloaded or a local file.
+    for (const minimum of [12, 13]) {
+      const releases = path.join(root, `requires-macos-${minimum}`);
+      fs.mkdirSync(releases);
+      const script = installerOnMacos12(releases);
+      const manifest = { ...compatibility, min_macos: minimum };
+      const release = archive(releases, bundle, [], fixture, undefined, manifest);
+      for (const [option, value] of [
+        ['--version', version],
+        ['--archive', release],
+      ] as const) {
+        const home = path.join(releases, option);
+        const result = install(home, [option, value, '--no-start'], { script });
+        if (minimum === 12) success(result);
+        else rejection(home, /This release requires macOS 13 or later/, result);
+      }
+    }
 
     const unrelated = path.join(root, 'unrelated');
     fs.mkdirSync(path.join(unrelated, '.local/bin'), { recursive: true });
@@ -185,7 +246,7 @@ function main() {
     assert.equal(fs.readFileSync(path.join(unrelated, '.local/bin/mactions'), 'utf8'), 'preserve');
     assert(!fs.existsSync(path.join(unrelated, '.local/share/mactions')));
     console.log(
-      'PASS: checksum, executable compatibility and traversal/link rejection, isolated installation, bundled gh, PATH idempotence, startup/browser flags, and unrelated file preservation.',
+      'PASS: checksum, executable and macOS compatibility and traversal/link rejection, isolated installation, bundled gh, PATH idempotence, startup/browser flags, and unrelated file preservation.',
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
