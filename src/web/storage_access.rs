@@ -1,7 +1,7 @@
 //! Host-only launch and session checks for Storage cleanup.
+use crate::file_lock::FileLock;
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use fs2::FileExt;
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},
@@ -36,10 +36,8 @@ pub(super) fn for_listener(root: &Path, address: Option<SocketAddr>) -> Option<S
 
 // The ticket is replaced atomically each time the CLI opens a tab. Lock the
 // stable directory so an older exchange cannot remove a newer ticket.
-fn ticket_guard(root: &Path) -> Result<File> {
-    let directory = File::open(root)?;
-    directory.lock_exclusive()?;
-    Ok(directory)
+fn ticket_guard(root: &Path) -> Result<FileLock> {
+    Ok(FileLock::exclusive(File::open(root)?)?)
 }
 
 pub(super) fn issue(root: &Path) -> Result<String> {
