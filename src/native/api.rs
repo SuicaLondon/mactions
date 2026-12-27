@@ -1,7 +1,7 @@
 //! GitHub REST transport over one keep-alive HTTPS pool, authenticated with the CLI's token.
 use super::commands::run;
 use crate::core::ApiResponseError;
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use std::{
     path::Path,
     process::Command,
@@ -21,9 +21,16 @@ const RESPONSE_LIMIT: u64 = 2 * 1024 * 1024;
 const TOKEN_TTL: Duration = Duration::from_secs(60);
 const AUTH_MISSING: &str =
     "GitHub authentication is missing or expired. Run `mactions auth login` on this Mac";
+/// A port on this Mac whose server stands in for GitHub in the native integration test. A port
+/// cannot name another host.
+const STAND_IN_PORT: &str = "MACTIONS_TEST_GITHUB_PORT";
+/// The only sign-in the transport sends to a stand-in, so the variable cannot disclose a real one.
+const FIXTURE_TOKEN: &str = "fixture-token";
 
 pub(super) struct Api {
     base: String,
+    /// True when `base` is the stand-in rather than GitHub.
+    stand_in: bool,
     agent: Agent,
     token: Mutex<Option<(String, Instant)>>,
 }
@@ -54,6 +61,33 @@ impl Api {
         Self::with_proxy(base, None)
     }
 
+    /// The stand-in that the environment names, if any. Each run says so on standard error,
+    /// because a variable left set by accident would otherwise pass for GitHub.
+    pub(super) fn stand_in_from_env() -> Result<Option<Self>> {
+        let Some(port) = std::env::var_os(STAND_IN_PORT) else {
+            return Ok(None);
+        };
+        let api = Self::stand_in_on(&port.to_string_lossy())?;
+        eprintln!(
+            "mactions: {STAND_IN_PORT} is set, so GitHub requests go to {} on this Mac. Unset it to use GitHub.",
+            api.base
+        );
+        Ok(Some(api))
+    }
+
+    fn stand_in_on(port: &str) -> Result<Self> {
+        let port = port
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .with_context(|| {
+                format!("{STAND_IN_PORT} must be a port number on this Mac. Unset it to use GitHub")
+            })?;
+        let mut api = Self::with_proxy(format!("http://127.0.0.1:{port}"), None);
+        api.stand_in = true;
+        Ok(api)
+    }
+
     fn with_proxy(base: impl Into<String>, proxy: Option<Proxy>) -> Self {
         let tls = TlsConfig::builder()
             .provider(TlsProvider::NativeTls)
@@ -75,6 +109,7 @@ impl Api {
             .into();
         Self {
             base: base.into(),
+            stand_in: false,
             agent,
             token: Mutex::new(None),
         }
@@ -89,10 +124,20 @@ impl Api {
         body: Option<&[u8]>,
         fresh_token: bool,
     ) -> Result<Reply> {
-        let mut response = self.send(&self.token(gh, fresh_token)?, method, endpoint, body)?;
+        let mut response =
+            self.send(Some(&self.token(gh, fresh_token)?), method, endpoint, body)?;
         if response.status() == 401 && !fresh_token {
-            response = self.send(&self.token(gh, true)?, method, endpoint, body)?;
+            response = self.send(Some(&self.token(gh, true)?), method, endpoint, body)?;
         }
+        Self::reply(method, endpoint, response)
+    }
+
+    /// Reads public data without a sign-in.
+    pub(super) fn public(&self, endpoint: &str) -> Result<Reply> {
+        Self::reply("GET", endpoint, self.send(None, "GET", endpoint, None)?)
+    }
+
+    fn reply(method: &str, endpoint: &str, mut response: Response<Body>) -> Result<Reply> {
         let header = |name: &str| {
             response
                 .headers()
@@ -145,12 +190,12 @@ impl Api {
 
     fn send(
         &self,
-        token: &str,
+        token: Option<&str>,
         method: &str,
         endpoint: &str,
         body: Option<&[u8]>,
     ) -> Result<Response<Body>> {
-        let request = http::Request::builder()
+        let mut request = http::Request::builder()
             .method(method)
             .uri(format!(
                 "{}/{}",
@@ -158,8 +203,15 @@ impl Api {
                 endpoint.trim_start_matches('/')
             ))
             .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", API_VERSION)
-            .header("Authorization", format!("token {token}"));
+            .header("X-GitHub-Api-Version", API_VERSION);
+        if let Some(token) = token {
+            // Whatever GitHub CLI holds, a stand-in gets the fixture sign-in or none.
+            ensure!(
+                !self.stand_in || token == FIXTURE_TOKEN,
+                "{STAND_IN_PORT} is set, so GitHub requests go to a test server on this Mac, and mactions never sends it a real sign-in. Unset it to use GitHub"
+            );
+            request = request.header("Authorization", format!("token {token}"));
+        }
         let result = match body {
             Some(bytes) => self.agent.run(
                 request
@@ -289,7 +341,9 @@ mod tests {
         for scheme in ["socks5", "socks5h"] {
             let proxy = Proxy::new(&format!("{scheme}://127.0.0.1:{proxy_port}")).unwrap();
             let api = Api::with_proxy(format!("http://127.0.0.1:{target_port}"), Some(proxy));
-            assert!(api.send("fixture-token", "GET", "/user", None).is_err());
+            assert!(api
+                .send(Some("fixture-token"), "GET", "/user", None)
+                .is_err());
             assert!(
                 target.accept().is_err(),
                 "{scheme} request bypassed the proxy"
@@ -308,7 +362,7 @@ mod tests {
         });
         let api = Api::without_proxy(format!("https://127.0.0.1:{port}"));
         let error = api
-            .send("fixture-token", "GET", "/user", None)
+            .send(Some("fixture-token"), "GET", "/user", None)
             .unwrap_err()
             .to_string();
         assert!(error.contains("GitHub request failed"));
@@ -352,5 +406,46 @@ mod tests {
         .contains("Organization approval"));
         assert!(message(401, "", "", "").contains("mactions auth login"));
         assert!(message(502, "", "", "").contains("request failed"));
+    }
+
+    #[test]
+    fn a_stand_in_is_sent_the_fixture_sign_in_or_none() {
+        use crate::native::test_api::{serve, Reply};
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(vec![]));
+        let record = seen.clone();
+        let base = serve(move |request| {
+            record.lock().unwrap().push(request.authorization.clone());
+            Reply::json("{}")
+        });
+        let api = Api::stand_in_on(base.rsplit(':').next().unwrap()).unwrap();
+        let error = api
+            .send(Some("a-real-sign-in"), "GET", "/user", None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("MACTIONS_TEST_GITHUB_PORT"));
+        api.send(Some(super::FIXTURE_TOKEN), "GET", "/user", None)
+            .unwrap();
+        api.public("/repos/actions/runner/releases/latest").unwrap();
+        // The refused request never left this process.
+        assert_eq!(*seen.lock().unwrap(), ["token fixture-token", ""]);
+    }
+
+    #[test]
+    fn a_stand_in_is_named_by_a_port_and_never_by_a_host() {
+        let rejected = [
+            "",
+            "0",
+            "65536",
+            "example.com",
+            "http://127.0.0.1:8080",
+            "8080@example.com",
+        ];
+        for value in rejected {
+            let error = Api::stand_in_on(value).err().expect(value).to_string();
+            assert!(error.contains("must be a port number"));
+        }
+        let api = Api::stand_in_on("8080").unwrap();
+        assert_eq!(api.base, "http://127.0.0.1:8080");
     }
 }

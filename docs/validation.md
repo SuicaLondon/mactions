@@ -53,6 +53,10 @@ A local archive and temporary-tap audit validate the checkout's implementation. 
 
 Use the upstream [service script](https://github.com/actions/runner/blob/main/src/Misc/layoutbin/darwin.svc.sh.template) and [LaunchAgent template](https://github.com/actions/runner/blob/main/src/Misc/layoutbin/actions.runner.plist.template).
 
+Build the release binary first with `npm run build` and `cargo build --release`. The test copies `target/release/mactions` and compares the assets it serves with `web/dist`. Neither `check:all` nor CI runs this test, so run it after changing the native adapter, the GitHub transport, or its fixtures.
+
+A server on a loopback port stands in for the GitHub REST API, and a fixture `gh` supplies the sign-in. The release binary finds that server through `MACTIONS_TEST_GITHUB_PORT`, which holds a port number and so cannot name another host. While the variable is set, mactions says so on standard error and sends no sign-in other than the fixed `fixture-token`. Left set by accident, it stops GitHub requests with an error that names it. It cannot send a real sign-in anywhere. The test checks that the fixture sign-in reaches the stand-in, and that creating a runner from a registration token, with no sign-in, reads only the public runner release.
+
 ## Historical memory baseline
 
 The [raw measurements](memory-measurements.json) describe an earlier Apple Silicon release build with an empty fleet, before the current onboarding and activity views. They are not measurements of the current UI or a representative runner fleet.

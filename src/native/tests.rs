@@ -139,6 +139,36 @@ fn configuration_errors_redact_registration_tokens() {
     assert!(!error.contains("secret-fixture-token"));
 }
 #[test]
+fn the_runner_release_is_read_without_a_sign_in() {
+    let (root, native) = api_fixture("exit 1", |seen| {
+        assert_eq!(seen.path, "/repos/actions/runner/releases/latest");
+        assert_eq!(seen.authorization, "");
+        Reply::json(json!({"tag_name":"v2.999.0","assets":[]}))
+    });
+    fs::write(
+        &native.gh,
+        "#!/bin/sh\necho 'no oauth token found' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let runner = Runner {
+        id: 1,
+        name: "fixture-1".into(),
+        target: crate::core::Target::new("repo", "example/build").unwrap(),
+        labels: vec![],
+        path: root.path().join("actions-runner-1"),
+        version: None,
+        github_id: None,
+        enabled: false,
+        phase: "downloading".into(),
+        error: None,
+        deregistered: false,
+        registration_attempted: false,
+    };
+    // The fixture release lists no package, so this error means the release arrived.
+    let error = native.prepare(&runner).unwrap_err().to_string();
+    assert!(error.contains("unavailable for this Mac"));
+}
+#[test]
 fn output_capture_is_bounded_without_blocking_the_child() {
     let result = checked(
         Command::new("/bin/sh").args(["-c", "yes fixture | head -c 3000000"]),

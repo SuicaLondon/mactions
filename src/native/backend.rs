@@ -151,24 +151,9 @@ impl Backend for Native {
             Ok(release) => release,
             Err(_) => {
                 // Public release metadata does not require a GitHub account.
-                let text = checked(
-                    Command::new("/usr/bin/curl").args([
-                        "--fail",
-                        "--silent",
-                        "--show-error",
-                        "--proto",
-                        "=https",
-                        "--connect-timeout",
-                        "15",
-                        "--max-time",
-                        "45",
-                        "-H",
-                        "Accept: application/vnd.github+json",
-                        "https://api.github.com/repos/actions/runner/releases/latest",
-                    ]),
-                    50,
-                )?;
-                serde_json::from_str(&text).context("Invalid official runner release metadata")?
+                let reply = self.api.public("/repos/actions/runner/releases/latest")?;
+                serde_json::from_str(&reply.body)
+                    .context("Invalid official runner release metadata")?
             }
         };
         let version = release["tag_name"]
