@@ -26,15 +26,16 @@ const AUTH_MISSING: &str =
 pub(super) const STAND_IN_PORT: &str = "MACTIONS_TEST_GITHUB_PORT";
 /// The only sign-in the transport sends to a stand-in, so the variable cannot disclose a real one.
 const FIXTURE_TOKEN: &str = "fixture-token";
-// How long GitHub CLI gets to tell a stand-in whether it is signed in.
-const SIGN_IN_WAIT: Duration = Duration::from_secs(15);
+/// What the test's GitHub CLI prints in place of a token to say that it is signed out. Nothing
+/// else leads to a request without a sign-in, and a failing GitHub CLI least of all.
+const FIXTURE_SIGNED_OUT: &str = "fixture-signed-out";
+/// What a real GitHub CLI prints during a test run, in place of the sign-in that it stores.
+const PLACEHOLDER_TOKEN: &str = "stand-in-placeholder";
 
 pub(super) struct Api {
     base: String,
     /// True when `base` is the stand-in rather than GitHub.
     stand_in: bool,
-    /// How long `signed_out` waits for GitHub CLI.
-    pub(super) sign_in_wait: Duration,
     agent: Agent,
     token: Mutex<Option<(String, Instant)>>,
 }
@@ -66,12 +67,16 @@ impl Api {
     }
 
     /// The stand-in that the environment names, if any. Each run says so on standard error,
-    /// because a variable left set by accident would otherwise pass for GitHub.
+    /// because a variable left set by accident would otherwise pass for GitHub. With a stand-in
+    /// this also changes the environment of the process, so call it before any thread starts.
     pub(super) fn stand_in_from_env() -> Result<Option<Self>> {
         let Some(port) = std::env::var_os(STAND_IN_PORT) else {
             return Ok(None);
         };
         let api = Self::stand_in_on(&port.to_string_lossy())?;
+        // GitHub CLI prefers this variable to the sign-in that it stores. So a real one neither
+        // reads nor renews that sign-in during a test run, and what it prints is refused.
+        std::env::set_var("GH_TOKEN", PLACEHOLDER_TOKEN);
         eprintln!(
             "mactions: {STAND_IN_PORT} is set, so GitHub requests go to {} on this Mac. Unset it to use GitHub.",
             api.base
@@ -119,7 +124,6 @@ impl Api {
         Self {
             base: base.into(),
             stand_in,
-            sign_in_wait: SIGN_IN_WAIT,
             agent,
             token: Mutex::new(None),
         }
@@ -128,28 +132,6 @@ impl Api {
     /// True when requests go to a stand-in on this Mac rather than to GitHub.
     pub(super) fn is_stand_in(&self) -> bool {
         self.stand_in
-    }
-
-    /// Asks GitHub CLI whether it holds no sign-in. Only a stand-in needs to know for certain,
-    /// because it would answer the release lookup that needs no sign-in after any failure.
-    pub(super) fn signed_out(&self, gh: &Path) -> Result<bool> {
-        let unknown = || {
-            format!("{STAND_IN_PORT} is set, so GitHub requests go to a test server on this Mac, and GitHub CLI did not say whether it is signed in. Unset it to use GitHub")
-        };
-        let mut command = Command::new(gh);
-        command
-            .args(["auth", "token", "--hostname", "github.com"])
-            .env("GH_PROMPT_DISABLED", "1");
-        let output = run(&mut command, None, self.sign_in_wait).with_context(unknown)?;
-        let token = output.text.trim();
-        // Signed out means that `gh auth token` exited with status 1, its answer when it holds no
-        // token. Signed in means status 0 and a token. A timeout, a signal, any other status and
-        // a success without a token leave the sign-in unknown.
-        match output.code {
-            Some(0) if !token.is_empty() && !token.contains(char::is_whitespace) => Ok(false),
-            Some(1) => Ok(true),
-            _ => bail!(unknown()),
-        }
     }
 
     /// Sends one request, rereading the token once if GitHub rejects a cached one.
@@ -169,9 +151,20 @@ impl Api {
         Self::reply(method, endpoint, response)
     }
 
-    /// Reads public data without a sign-in.
-    pub(super) fn public(&self, endpoint: &str) -> Result<Reply> {
-        Self::reply("GET", endpoint, self.send(None, "GET", endpoint, None)?)
+    /// Reads public data. GitHub gets the request without a sign-in. A stand-in would answer
+    /// whoever asks, so one fresh read of GitHub CLI decides what it gets: the request with the
+    /// fixture sign-in, the request without a sign-in when the test's GitHub CLI says that it is
+    /// signed out, and no request after any other answer or a failed read.
+    pub(super) fn public(&self, gh: &Path, endpoint: &str) -> Result<Reply> {
+        let mut token = None;
+        if self.stand_in {
+            let read = self.token(gh, true).with_context(|| {
+                format!("{STAND_IN_PORT} is set, so GitHub requests go to a test server on this Mac, and GitHub CLI did not return a sign-in. Unset it to use GitHub")
+            })?;
+            token = Some(read).filter(|read| read != FIXTURE_SIGNED_OUT);
+        }
+        let response = self.send(token.as_deref(), "GET", endpoint, None)?;
+        Self::reply("GET", endpoint, response)
     }
 
     fn reply(method: &str, endpoint: &str, mut response: Response<Body>) -> Result<Reply> {
@@ -242,6 +235,12 @@ impl Api {
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", API_VERSION);
         if let Some(token) = token {
+            // The test's GitHub CLI is signed out, so the request ends as it does without a
+            // sign-in.
+            ensure!(
+                !(self.stand_in && token == FIXTURE_SIGNED_OUT),
+                AUTH_MISSING
+            );
             // Whatever GitHub CLI holds, a stand-in gets the fixture sign-in or none.
             ensure!(
                 !self.stand_in || token == FIXTURE_TOKEN,
@@ -468,7 +467,8 @@ mod tests {
         assert!(error.contains("MACTIONS_TEST_GITHUB_PORT"));
         api.send(Some(super::FIXTURE_TOKEN), "GET", "/user", None)
             .unwrap();
-        api.public("/repos/actions/runner/releases/latest").unwrap();
+        api.send(None, "GET", "/repos/actions/runner/releases/latest", None)
+            .unwrap();
         // The refused request never left this process.
         assert_eq!(*seen.lock().unwrap(), ["token fixture-token", ""]);
     }

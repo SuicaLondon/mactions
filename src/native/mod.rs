@@ -25,7 +25,8 @@ impl Native {
     }
 
     /// Uses GitHub, unless `MACTIONS_TEST_GITHUB_PORT` names the server that stands in for it
-    /// in the native integration test.
+    /// in the native integration test. With a stand-in this sets `GH_TOKEN` for the process, so
+    /// call it before any thread starts.
     pub fn from_env(root: PathBuf, gh: PathBuf) -> anyhow::Result<Self> {
         let mut native = Self::new(root, gh);
         if let Some(api) = api::Api::stand_in_from_env()? {
