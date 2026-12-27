@@ -110,7 +110,7 @@ ${versionLine}  sha256 "${checksum}"
   depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on "gh"
-  depends_on macos: :monterey
+  depends_on macos: :ventura
 
   def fetch
     system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"

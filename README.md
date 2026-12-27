@@ -4,7 +4,7 @@ A small native manager for self-hosted GitHub Actions runners on macOS. Manage r
 
 ## Install
 
-Install a `v0.2.0` or later release on an Apple Silicon Mac running macOS 12 or later. Homebrew additionally requires the separate tap to be published. See [validation](docs/validation.md) for remaining native checks.
+Install a `v0.2.0` or later release on an Apple Silicon Mac running macOS 13 or later. Homebrew additionally requires the separate tap to be published. See [validation](docs/validation.md) for remaining native checks.
 
 ```sh
 curl -fsSL https://github.com/SuicaLondon/mactions/releases/latest/download/install.sh | sh
@@ -29,7 +29,7 @@ brew services start mactions
 mactions open
 ```
 
-Use the installer on macOS 12–14, which are outside [Homebrew's supported macOS versions](https://docs.brew.sh/Installation#macos-requirements). Homebrew installations use `brew services` and `brew upgrade` through the same mactions commands. `mactions uninstall` removes the manager while preserving runners, their services, data, and GitHub credentials.
+Use the installer on macOS 13–14, which are outside [Homebrew's supported macOS versions](https://docs.brew.sh/Installation#macos-requirements). Homebrew installations use `brew services` and `brew upgrade` through the same mactions commands. `mactions uninstall` removes the manager while preserving runners, their services, data, and GitHub credentials.
 
 The dashboard defaults to `127.0.0.1:8787`. **Settings → Network access** can enable other devices; saving restarts the managed dashboard and leaves runners running. There is no application login: anyone who can reach the dashboard can manage runners with the host account's permissions.
 

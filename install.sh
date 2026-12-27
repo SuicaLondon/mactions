@@ -35,7 +35,7 @@ valid_version() { printf '%s\n' "$1" | /usr/bin/awk '/^[0-9]+\.[0-9]+\.[0-9]+$/ 
 [ "$(/usr/bin/uname -s)" = Darwin ] || fail 'mactions requires macOS'
 [ "$(/usr/bin/uname -m)" = arm64 ] || [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ] || fail 'This release requires an Apple Silicon Mac'
 macos_major=$(/usr/bin/sw_vers -productVersion | /usr/bin/cut -d . -f 1)
-[ "$macos_major" -ge 12 ] || fail 'mactions requires macOS 12 or later'
+[ "$macos_major" -ge 13 ] || fail 'mactions requires macOS 13 or later'
 [ "$(/usr/bin/id -u)" -ne 0 ] || fail 'Run this installer as your macOS account, without sudo'
 [ -n "${HOME:-}" ] && [ -d "$HOME" ] || fail 'HOME must be an existing account directory'
 
@@ -126,7 +126,8 @@ else
   /usr/bin/tar -xzf "$archive" -C "$temporary"
   extracted=$temporary/$bundle
   [ -x "$extracted/mactions" ] && [ -x "$extracted/libexec/gh" ] && [ -f "$extracted/manifest.json" ] || fail 'The bundle lacks mactions, bundled gh, or manifest.json'
-  [ "$(json_value "$extracted/manifest.json" version)" = "$version" ] && [ "$(json_value "$extracted/manifest.json" arch)" = arm64 ] && [ "$(json_value "$extracted/manifest.json" min_macos)" = 12 ] || fail 'The compatibility manifest does not match this release'
+  [ "$(json_value "$extracted/manifest.json" version)" = "$version" ] && [ "$(json_value "$extracted/manifest.json" arch)" = arm64 ] && min_macos=$(json_value "$extracted/manifest.json" min_macos) || fail 'The compatibility manifest does not match this release'
+  [ "$macos_major" -ge "$min_macos" ] || fail "This release requires macOS $min_macos or later"
   reported=$("$extracted/mactions" --version) || fail 'The manager executable could not run on this Mac; installation was not changed'
   [ "$reported" = "mactions $version" ] || fail 'The manager executable version does not match the manifest; installation was not changed'
   "$extracted/libexec/gh" --version >/dev/null || fail 'The bundled GitHub CLI could not run on this Mac; installation was not changed'

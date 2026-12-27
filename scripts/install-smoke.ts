@@ -49,6 +49,7 @@ function archive(
   extra: Entry[] = [],
   manager = fixture,
   githubCli = '#!/bin/sh\nexit 0\n',
+  minMacos = 13,
 ) {
   const entries: Entry[] = [
     { name: `${bundle}/`, type: '5' },
@@ -57,7 +58,7 @@ function archive(
     { name: `${bundle}/libexec/gh`, content: githubCli },
     {
       name: `${bundle}/manifest.json`,
-      content: JSON.stringify({ version, arch: 'arm64', min_macos: 12 }),
+      content: JSON.stringify({ version, arch: 'arm64', min_macos: minMacos }),
     },
     ...extra,
   ];
@@ -111,15 +112,19 @@ function main() {
     assert.match(rejected.stderr, /checksum mismatch/);
     assert.deepEqual(fs.readdirSync(rejectedHome), []);
 
-    for (const [name, manager, githubCli] of [
-      ['wrong-version', '#!/bin/sh\nprintf "mactions 0.1.0\\n"\n', '#!/bin/sh\nexit 0\n'],
-      ['unusable-gh', fixture, '#!/bin/sh\nexit 1\n'],
-    ]) {
-      const unusable = archive(root, name, [], manager, githubCli);
+    for (const [name, manager, githubCli, minMacos] of [
+      ['wrong-version', '#!/bin/sh\nprintf "mactions 0.1.0\\n"\n', undefined, undefined],
+      ['unusable-gh', fixture, '#!/bin/sh\nexit 1\n', undefined],
+      ['newer-macos', fixture, undefined, 99],
+    ] as const) {
+      const unusable = archive(root, name, [], manager, githubCli, minMacos);
       const unusableHome = path.join(root, name);
       const result = install(unusableHome, ['--archive', unusable, '--no-start']);
       assert.notEqual(result.status, 0, `${name} was accepted`);
-      assert.match(result.stderr, /version does not match|GitHub CLI could not run/);
+      assert.match(
+        result.stderr,
+        /version does not match|GitHub CLI could not run|requires macOS 99 or later/,
+      );
       assert.deepEqual(fs.readdirSync(unusableHome), []);
     }
 
@@ -177,6 +182,10 @@ function main() {
     assert(fs.existsSync(path.join(bashHome, '.bash_profile')));
     assert(!fs.existsSync(path.join(bashHome, '.zshrc')));
 
+    // Releases before the macOS 13 minimum can still be selected with --version.
+    const older = archive(root, 'older', [], fixture, undefined, 12);
+    success(install(path.join(root, 'older-home'), ['--archive', older, '--no-start']));
+
     const unrelated = path.join(root, 'unrelated');
     fs.mkdirSync(path.join(unrelated, '.local/bin'), { recursive: true });
     fs.writeFileSync(path.join(unrelated, '.local/bin/mactions'), 'preserve');
@@ -185,7 +194,7 @@ function main() {
     assert.equal(fs.readFileSync(path.join(unrelated, '.local/bin/mactions'), 'utf8'), 'preserve');
     assert(!fs.existsSync(path.join(unrelated, '.local/share/mactions')));
     console.log(
-      'PASS: checksum, executable compatibility and traversal/link rejection, isolated installation, bundled gh, PATH idempotence, startup/browser flags, and unrelated file preservation.',
+      'PASS: checksum, executable and macOS compatibility and traversal/link rejection, isolated installation, bundled gh, PATH idempotence, startup/browser flags, and unrelated file preservation.',
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
