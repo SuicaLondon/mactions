@@ -71,6 +71,9 @@ impl Auth {
                 "--web",
                 "--git-protocol",
                 "https",
+                // Since 2.101.0, gh copies the code to this Mac's clipboard unless told not to, and
+                // then omits the line that device_code reads.
+                "--clipboard=false",
             ])
             .env("GH_BROWSER", "/usr/bin/true")
             .env("GH_PROMPT_DISABLED", "1")

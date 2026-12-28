@@ -57,9 +57,9 @@ export function githubCliFixture() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- Serialized fixtures run independently as CommonJS.
   const assert: typeof assertModule = require('node:assert/strict');
   assert.deepEqual(process.argv.slice(2), ['auth', 'token', '--hostname', 'github.com']);
-  if (process.env.FIXTURE_NO_AUTH === '1') {
-    console.error('no oauth token found for github.com');
-    process.exit(1);
-  }
-  console.log('fixture-token');
+  let answer = 'fixture-token';
+  // The manager takes only this answer for signed out. If gh failed instead, as a real one does
+  // without a sign-in, the manager would send the stand-in nothing at all.
+  if (process.env.FIXTURE_NO_AUTH === '1') answer = 'fixture-signed-out';
+  console.log(answer);
 }
