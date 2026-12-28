@@ -14,6 +14,31 @@ fn manager() -> (tempfile::TempDir, Manager) {
 }
 
 #[test]
+fn embedded_stylesheets_load_only_embedded_assets() {
+    // The Content-Security-Policy allows same-origin files only, so the browser blocks any other
+    // stylesheet URL, such as a data: image.
+    let stylesheets: Vec<_> = ASSETS
+        .iter()
+        .filter(|asset| asset.1.starts_with("text/css"))
+        .collect();
+    assert!(!stylesheets.is_empty());
+    for (name, _, bytes) in stylesheets {
+        let css = std::str::from_utf8(bytes).unwrap();
+        for reference in css.split("url(").skip(1) {
+            let url = reference
+                .split(')')
+                .next()
+                .unwrap()
+                .trim_matches(['"', '\'']);
+            assert!(
+                ASSETS.iter().any(|asset| asset.0 == url),
+                "{name} loads {url}, which is not an embedded asset"
+            );
+        }
+    }
+}
+
+#[test]
 fn manager_health_identifies_the_exact_version_and_data_directory() {
     let (_temp, manager) = manager();
     let mut request = TestRequest::new()

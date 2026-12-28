@@ -72,7 +72,7 @@ Emphasis within content uses weight, not a larger size.
 - **Dialogs:** toolbar background, 12px radius, up to 512px wide and five sixths of the viewport tall with contained scrolling. Actions are right-aligned with Cancel before the primary action.
 - **Status toast:** fixed bottom-right, 320px wide. Errors use `role="alert"` and stay until dismissed; progress and success use `role="status"`, and success clears after four seconds.
 - **Feedback:** first-load failures show a title, the message, and Retry. A failed refresh keeps the loaded data and shows "Update failed · Retry" in the header row.
-- **Disclosures:** `<summary>` rows show the app's drawn chevron, rotated when open, instead of the browser triangle (`styles/base.css`).
+- **Disclosures:** `<summary>` rows show the app's drawn chevron, rotated when open, instead of the browser triangle (`styles/base.css`, drawn in `styles/disclosure-chevron.svg`).
 
 ## Copy
 
