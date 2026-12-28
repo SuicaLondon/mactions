@@ -1,5 +1,4 @@
 use anyhow::{bail, ensure, Context, Result};
-use fs2::FileExt;
 use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
@@ -10,7 +9,7 @@ use std::{
 };
 
 use super::{labels, Backend, Create, Runner, Target};
-use crate::activity::JobListCache;
+use crate::{activity::JobListCache, file_lock::FileLock};
 
 pub struct Manager {
     pub root: PathBuf,
@@ -30,16 +29,15 @@ impl Manager {
             job_lists: JobListCache::default(),
         })
     }
-    fn lock(&self) -> Result<File> {
-        let f = OpenOptions::new()
+    fn lock(&self) -> Result<FileLock> {
+        let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(self.root.join("manager.lock"))?;
-        f.try_lock_exclusive()
-            .context("Another management operation is running. Wait for it to finish and retry")?;
-        Ok(f)
+        FileLock::try_exclusive(file)
+            .context("Another management operation is running. Wait for it to finish and retry")
     }
     fn record_path(&self, id: u64) -> PathBuf {
         self.root.join("records").join(format!("{id}.json"))

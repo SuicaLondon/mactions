@@ -1,7 +1,7 @@
 //! Manual manager updates. Runner installations and lifecycle are independent.
 use super::service::{self, InstallSource};
+use crate::file_lock::FileLock;
 use anyhow::{bail, ensure, Context, Result};
-use fs2::FileExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -69,8 +69,7 @@ pub fn check(root: &Path) -> Result<Value> {
 /// The CLI or detached browser helper owns this operation until activation finishes.
 pub fn run(root: &Path) -> Result<Value> {
     fs::create_dir_all(root)?;
-    let lock = open_lock(root)?;
-    lock.try_lock_exclusive()
+    let _lock = FileLock::try_exclusive(open_lock(root)?)
         .context("Another manager update is already running")?;
     let mut state = json!({
         "state": "running", "from_version": env!("CARGO_PKG_VERSION"),
@@ -104,8 +103,8 @@ pub fn status(root: &Path) -> Result<Value> {
     let mut state: Value = serde_json::from_slice(&fs::read(&path)?)
         .context("Could not read the saved manager update status")?;
     if state["state"] == "running" {
-        let lock = open_lock(root)?;
-        if lock.try_lock_exclusive().is_ok() && !helper_running(&state)? {
+        let lock = FileLock::try_exclusive(open_lock(root)?);
+        if lock.is_ok() && !helper_running(&state)? {
             state["state"] = json!("failed");
             state["message"] =
                 json!("The update process exited before completion. Run mactions update to retry.");
@@ -149,9 +148,7 @@ fn update(root: &Path, state: &mut Value) -> Result<String> {
     match source {
         InstallSource::Script { directory } => {
             let directory = validate_installation(&directory)?;
-            let install_lock = open_lock(&directory)?;
-            install_lock
-                .try_lock_exclusive()
+            let _install_lock = FileLock::try_exclusive(open_lock(&directory)?)
                 .context("Another update is already changing this manager installation")?;
             let current = directory.join("current").canonicalize()?;
             let installed_version = current

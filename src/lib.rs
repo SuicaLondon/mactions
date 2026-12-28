@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod core;
+mod file_lock;
 pub mod github;
 pub mod installation;
 mod local_files;

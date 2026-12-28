@@ -86,6 +86,7 @@ src/
     backend.rs          Operating-system and GitHub adapter contract
     manager.rs          Lifecycle orchestration and persistent records
   logs.rs               Bounded local runner diagnostic and service log reads
+  file_lock.rs          Advisory file locks, unlocked when their guard is dropped
   activity/
     mod.rs              Public activity operations and Scope export
     scope.rs            Repository scope discovery
@@ -147,7 +148,7 @@ Measured on 2026-10-15 with the same runner and release builds, eight loads each
 
 There is no new database, background polling service, dependency injection framework, or generic repository layer. `core` separates data, adapter contracts, and orchestration; `logs.rs` remains a cohesive module for bounded local file reads.
 
-`installation` owns manager configuration and distribution independently of runner lifecycle. Script installations use a stable `current/mactions` entrypoint under `~/.local/share/mactions`; updates stage and verify an entire bundle before an atomic link switch. Failed startup restores the prior release. Homebrew sources delegate file ownership and service commands to Homebrew. The manager's operation lock prevents its update or restart from interrupting pending runner mutations.
+`installation` owns manager configuration and distribution independently of runner lifecycle. Script installations use a stable `current/mactions` entrypoint under `~/.local/share/mactions`; updates stage and verify an entire bundle before an atomic link switch. Failed startup restores the prior release. Homebrew sources delegate file ownership and service commands to Homebrew. The manager's operation lock prevents its update or restart from interrupting pending runner mutations. `file_lock::FileLock` holds every advisory lock and unlocks the file before closing it. Closing alone leaves the lock held while a child process that another thread is starting still has a copy of the descriptor, so the next attempt fails with nothing running.
 
 Manager settings default to loopback access and are saved under the selected data directory. Web mutations launch a detached CLI helper for restarts and updates so the request can finish before the serving process exits. The updater persists progress and errors, and the UI reconnects only after the new manager reports its version and data directory. Runner services remain separate launchd jobs throughout these operations.
 
