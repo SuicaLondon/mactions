@@ -9,7 +9,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import type { Runner, Snapshot } from '../web/src/shared/api/types.ts';
-import { configFixture, githubFixture, workerFixture } from './native-smoke/fixtures.ts';
+import { configFixture, githubCliFixture, workerFixture } from './native-smoke/fixtures.ts';
+import { startGitHubApi } from './native-smoke/github.ts';
 import { assetsFromHtml } from './shared/assets.ts';
 import { repo } from './shared/paths.ts';
 import { startServer, stopServer, type TestServer } from './shared/server.ts';
@@ -38,9 +39,12 @@ assert(process.getuid, 'A macOS user ID is required');
 const uid = process.getuid();
 const serviceTarget = `gui/${uid}/${label}`;
 const statePath = path.join(root, 'github.json');
+const github = await startGitHubApi(statePath);
 const env = {
   ...process.env,
   HOME: home,
+  // The release binary sends GitHub requests to this loopback port instead.
+  MACTIONS_TEST_GITHUB_PORT: String(github.port),
   FIXTURE_STATE: statePath,
   GH_CONFIG_DIR: path.join(root, 'gh-config'),
   GH_TOKEN: 'must-not-reach-config',
@@ -127,7 +131,18 @@ try {
       },
     }),
   );
-  fixture(path.join(app, 'libexec/gh'), githubFixture);
+  fixture(path.join(app, 'libexec/gh'), githubCliFixture);
+
+  // A binary built before the stand-in existed would send these requests to GitHub itself.
+  const { stderr: notice } = await execute(
+    path.join(app, 'mactions'),
+    ['--data-dir', managed, 'list', '--local'],
+    { env, timeout: 100_000 },
+  );
+  assert(
+    notice.includes('MACTIONS_TEST_GITHUB_PORT'),
+    'target/release/mactions does not announce the GitHub stand-in. Rebuild it with cargo build --release',
+  );
 
   const runner = await cli<Runner>(
     'create',
@@ -139,9 +154,28 @@ try {
     'test',
   );
   assert(runner.enabled && runner.github_id === 42);
+  assert(
+    github.calls.length > 0 && github.calls.every((call) => call.signedIn),
+    'The sign-in from GitHub CLI did not reach the GitHub API',
+  );
   assert.equal((await cli<Snapshot>('list', '--local')).runners[0].local_status, 'running');
   const plist = fs.readFileSync(path.join(runner.path, '.service'), 'utf8').trim();
   assert(fs.existsSync(plist) && plist.startsWith(home + path.sep));
+  const { stdout: hook } = await execute('/usr/bin/plutil', [
+    '-extract',
+    'EnvironmentVariables.ACTIONS_RUNNER_HOOK_JOB_STARTED',
+    'raw',
+    plist,
+  ]);
+  assert(
+    hook.startsWith('/Users/Shared/') && fs.existsSync(hook.trim()),
+    'The service does not name the job-log masking hook',
+  );
+  const { stdout: loaded } = await execute('/bin/launchctl', ['print', serviceTarget]);
+  assert(
+    loaded.includes(`ACTIONS_RUNNER_HOOK_JOB_STARTED => ${hook.trim()}`),
+    'launchd did not give the masking hook to the runner',
+  );
   server = await startServer(path.join(app, 'mactions'), managed, env);
   const page = await fetch(server.url, { signal: AbortSignal.timeout(10_000) });
   assert(page.ok && page.headers.get('content-type')?.startsWith('text/html'));
@@ -189,6 +223,7 @@ try {
   assert.deepEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).runners, []);
   assert(fs.existsSync(archive), 'Deleting a runner removed the shared archive');
   env.FIXTURE_NO_AUTH = '1';
+  const signedInCalls = github.calls.length;
   const tokenRunner = await cli<Runner>(
     'create',
     'repo',
@@ -204,8 +239,14 @@ try {
   await cli('stop', String(tokenRunner.id));
   await cli('start', String(tokenRunner.id));
   assert.equal((await cli<Snapshot>('list', '--local')).runners[0].local_status, 'running');
+  assert.deepEqual(
+    github.calls.slice(signedInCalls),
+    [{ method: 'GET', path: '/repos/actions/runner/releases/latest', signedIn: false }],
+    'Without a sign-in, creation may read only the public runner release',
+  );
   env.FIXTURE_NO_AUTH = '0';
   await cli('delete', String(tokenRunner.id), '--yes');
+  assert.deepEqual(github.unexpected, [], 'The manager made requests GitHub would refuse');
   console.log(
     'PASS: token-only creation/local controls, local log API, GitHub connection, verified embedded production assets, archive reuse, real launchd start/restart/stop, persistent disable, CLI/Web shared state, label update, server independence, and ordered delete.',
   );
@@ -222,5 +263,6 @@ try {
       timeout: 10_000,
     });
     fs.rmSync(root, { recursive: true, force: true });
+    await github.close();
   }
 }

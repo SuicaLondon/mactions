@@ -6,7 +6,19 @@ fn device_login_is_pollable_and_raw_cli_output_is_not_exposed() {
     use std::{fs, os::unix::fs::PermissionsExt};
     let dir = tempfile::tempdir().unwrap();
     let executable = dir.path().join("gh-fixture");
-    fs::write(&executable,"#!/bin/sh\nprintf '! First copy your one-time code: ABCD-1234\\nprivate-output-never-returned\\n' >&2\nsleep 1\n").unwrap();
+    // Since 2.101.0, gh words the code differently unless copying to the clipboard is turned off.
+    fs::write(
+        &executable,
+        r#"#!/bin/sh
+case "$*" in
+  *--clipboard=false*) echo '! First copy your one-time code: ABCD-1234' >&2 ;;
+  *) echo '! One-time code (ABCD-1234) copied to clipboard' >&2 ;;
+esac
+echo private-output-never-returned >&2
+sleep 1
+"#,
+    )
+    .unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     let manager = Manager::new(
         dir.path().join("data"),

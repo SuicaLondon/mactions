@@ -52,4 +52,8 @@ pub trait Backend: Send + Sync {
     fn stop(&self, runner: &Runner) -> Result<()>;
     fn remove_service(&self, runner: &Runner) -> Result<()>;
     fn local_status(&self, runner: &Runner) -> Result<String>;
+    /// What this runner's job logs on GitHub still reveal about the Mac, each with its fix.
+    fn privacy_warnings(&self, _runner: &Runner) -> Vec<String> {
+        vec![]
+    }
 }
