@@ -16,7 +16,7 @@ mactions open
 
 Run these commands as the current account. `brew services start` starts the manager and registers it to start at login. Installation alone does not start a background service. Existing enabled runners retain their own login services, and stopped runners remain stopped.
 
-mactions requires Apple Silicon and macOS 12 or newer. Homebrew officially supports macOS 15 or newer; use the mactions installer script on macOS 12–14. See the [Homebrew installation requirements](https://docs.brew.sh/Installation#macos-requirements).
+mactions requires Apple Silicon and macOS 13 or newer. Homebrew officially supports macOS 15 or newer; use the mactions installer script on macOS 13–14. See the [Homebrew installation requirements](https://docs.brew.sh/Installation#macos-requirements).
 
 ## Update and remove
 

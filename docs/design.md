@@ -10,7 +10,7 @@ User actions and background refreshes never move surrounding content.
 - Dialogs are anchored near the top, so content growth extends downward. Errors appear below the dialog actions; in Add runner, a creation failure covers the target step inside the step's reserved box, like the setup progress notice, so the dialog keeps its size and the footer never moves. Edit settings returns to the form; Create runner retries.
 - Settings keeps Check for updates, Save, and Done in place when an update appears, and a failed save fills a reserved line, so the dialog keeps its height.
 - The GitHub device-code grant box keeps one height through authorize, code, and cancel.
-- In the runner details panel, an error never moves the sections below it; a long error is clamped, with the full text in a Details popover.
+- In the runner details panel, an error never moves the sections below it; a long error is clamped, with the full text in a Details popover. With no error to show, the same reserved lines say what the runner's job logs reveal about the Mac.
 - Load-more failures appear below the Load more button.
 - `UpdateFailedIndicator` always reserves its space in a header row and is invisible when there is no error. On phones, list headers keep that line, which doubles as the gap above the table.
 - Operation results appear in the fixed bottom-right status toast, not in the page flow.

@@ -1,7 +1,9 @@
 //! Host settings and detached updates; runner lifecycle remains independent.
-use crate::installation::{self, config, service, update};
+use crate::{
+    file_lock::FileLock,
+    installation::{self, config, service, update},
+};
 use anyhow::{ensure, Context, Result};
-use fs2::FileExt;
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
@@ -102,14 +104,14 @@ pub(super) fn post(path: &str, payload: &Value, root: &Path) -> Result<Option<Va
                     existing["state"] != "running",
                     "Another update is already running"
                 );
-                let lock = OpenOptions::new()
+                let file = OpenOptions::new()
                     .create(true)
                     .truncate(false)
                     .read(true)
                     .write(true)
                     .open(root.join("update.lock"))?;
-                lock.try_lock_exclusive()
-                    .context("Another update is already running")?;
+                let _update_lock =
+                    FileLock::try_exclusive(file).context("Another update is already running")?;
                 let existing = update::status(root)?;
                 ensure!(
                     existing["state"] != "running",

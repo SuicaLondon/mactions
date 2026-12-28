@@ -33,9 +33,9 @@ function archiveVersion(archive: string) {
     !('arch' in manifest) ||
     manifest.arch !== 'arm64' ||
     !('min_macos' in manifest) ||
-    manifest.min_macos !== 12
+    manifest.min_macos !== 13
   )
-    throw new Error('Release manifest must match the archive version, arm64, and macOS 12');
+    throw new Error('Release manifest must match the archive version, arm64, and macOS 13');
   return version;
 }
 
@@ -51,7 +51,7 @@ export function generateHomebrewFormula(archive: string, output = defaultOutput)
   license "MIT"
 
   depends_on arch: :arm64
-  depends_on macos: :monterey
+  depends_on macos: :ventura
 
   def install
     libexec.install Dir["*"]
@@ -77,7 +77,7 @@ export function generateHomebrewFormula(archive: string, output = defaultOutput)
 
       Update with mactions update, or brew upgrade mactions.
       Runners and data stay in ~/.mactions when this formula is removed.
-      Use the installer script on macOS 12-14, where Homebrew is unsupported.
+      Use the installer script on macOS 13-14, where Homebrew is unsupported.
     EOS
   end
 

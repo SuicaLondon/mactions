@@ -1,5 +1,6 @@
 //! Native implementation of the runner lifecycle and GitHub backend contract.
 use super::{
+    api::STAND_IN_PORT,
     commands::{checked, run},
     github::download_log,
     service::service_pid,
@@ -86,7 +87,7 @@ impl Backend for Native {
             None => format!("/repos/{repository}/actions/jobs/{job_id}/logs"),
         };
         // gh 2.97.0 and later refuse to print logs with terminal colors unless this flag is
-        // passed. Earlier releases, including the bundled 2.96.0, reject it as unknown.
+        // passed. Earlier releases, which Homebrew and development builds may use, reject it.
         let flag = "--allow-escape-sequences";
         let known = run(
             Command::new(&self.gh).args(["api", flag, "--help"]),
@@ -147,29 +148,21 @@ impl Backend for Native {
             "x86_64" => "x64",
             _ => bail!("Unsupported Mac architecture"),
         };
-        let release = match self.api("GET", "/repos/actions/runner/releases/latest", None) {
-            Ok(release) => release,
-            Err(_) => {
-                // Public release metadata does not require a GitHub account.
-                let text = checked(
-                    Command::new("/usr/bin/curl").args([
-                        "--fail",
-                        "--silent",
-                        "--show-error",
-                        "--proto",
-                        "=https",
-                        "--connect-timeout",
-                        "15",
-                        "--max-time",
-                        "45",
-                        "-H",
-                        "Accept: application/vnd.github+json",
-                        "https://api.github.com/repos/actions/runner/releases/latest",
-                    ]),
-                    50,
-                )?;
-                serde_json::from_str(&text).context("Invalid official runner release metadata")?
-            }
+        let signed_in = || self.api("GET", "/repos/actions/runner/releases/latest", None);
+        let public = || -> Result<Value> {
+            // Public release metadata does not require a GitHub account.
+            let reply = self
+                .api
+                .public(&self.gh, "/repos/actions/runner/releases/latest")?;
+            serde_json::from_str(&reply.body).context("Invalid official runner release metadata")
+        };
+        let release = if self.api.is_stand_in() {
+            // A stand-in would answer the second lookup after any failure of the first. So it
+            // gets one lookup, and `public` decides from one fresh read of the sign-in what
+            // that lookup carries.
+            public()?
+        } else {
+            signed_in().or_else(|_| public())?
         };
         let version = release["tag_name"]
             .as_str()
@@ -206,6 +199,11 @@ impl Backend for Native {
         fs::create_dir_all(&cache)?;
         let archive = cache.join(&filename);
         if !archive.exists() || Self::checksum(&archive)? != digest {
+            // The download goes to GitHub itself, and a stand-in keeps every request on this Mac.
+            ensure!(
+                !self.api.is_stand_in(),
+                "{STAND_IN_PORT} is set, so mactions downloads no runner package from GitHub. Put {filename} in the downloads folder of the data directory, with the checksum that the release states, or unset the variable to use GitHub"
+            );
             let partial = archive.with_extension("partial");
             checked(
                 Command::new("/usr/bin/curl")
@@ -364,6 +362,11 @@ impl Backend for Native {
                 std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into()),
             ),
         );
+        // launchd keeps the environment it loaded, so the hook changes only while the service is
+        // unloaded. The plist then always states what a running runner was given.
+        if self.service_info(&label)?.is_none() {
+            self.set_job_hook(r, env);
+        }
         let tmp = path.with_extension("plist.tmp");
         value.to_file_xml(&tmp)?;
         fs::rename(tmp, &path)?;
@@ -466,6 +469,14 @@ impl Backend for Native {
             let _ = fs::remove_file(r.path.join(".service"));
         }
         Ok(())
+    }
+
+    fn privacy_warnings(&self, r: &Runner) -> Vec<String> {
+        // Nothing is published from this folder until its service exists.
+        let Ok(Some((path, label))) = self.service(r) else {
+            return vec![];
+        };
+        self.service_warnings(r, &path, self.service_info(&label))
     }
 
     fn local_status(&self, r: &Runner) -> Result<String> {

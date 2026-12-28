@@ -10,7 +10,7 @@ interface FixtureRunner {
   busy: boolean;
   labels: { name: string; type: string }[];
 }
-interface FixtureState {
+export interface FixtureState {
   runners: FixtureRunner[];
   release: unknown;
 }
@@ -52,46 +52,14 @@ export function configFixture() {
   fs.writeFileSync(statePath, JSON.stringify(data));
 }
 
-export function githubFixture() {
+// GitHub CLI holds the sign-in. The manager asks it for that and sends every request itself.
+export function githubCliFixture() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- Serialized fixtures run independently as CommonJS.
   const assert: typeof assertModule = require('node:assert/strict');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- Serialized fixtures run independently as CommonJS.
-  const fs: typeof fsModule = require('node:fs');
-  const statePath = process.env.FIXTURE_STATE;
-  assert(statePath, 'Missing fixture state path');
-  const args = process.argv.slice(2);
-  const data: FixtureState = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  const method = args[args.indexOf('--method') + 1];
-  const endpoint = args.find((arg) => arg.startsWith('/'));
-  assert(endpoint, 'Missing fixture API endpoint');
-  if (process.env.FIXTURE_NO_AUTH === '1' && !endpoint.endsWith('/releases/latest')) {
-    console.error('gh auth login is required');
-    process.exit(1);
-  }
-  let result: unknown;
-  switch (true) {
-    case endpoint === '/user':
-      result = { login: 'fixture' };
-      break;
-    case endpoint.endsWith('/releases/latest'):
-      result = data.release;
-      break;
-    case endpoint.endsWith('/registration-token'):
-      result = { token: 'fixture-registration-token' };
-      break;
-    case method === 'PUT': {
-      const { labels }: { labels: string[] } = JSON.parse(fs.readFileSync(0, 'utf8'));
-      data.runners[0].labels = labels.map((name) => ({ name, type: 'custom' }));
-      fs.writeFileSync(statePath, JSON.stringify(data));
-      result = { labels: data.runners[0].labels };
-      break;
-    }
-    case method === 'DELETE':
-      data.runners = [];
-      fs.writeFileSync(statePath, JSON.stringify(data));
-      break;
-    default:
-      result = { runners: data.runners };
-  }
-  if (result !== undefined) console.log(JSON.stringify(result));
+  assert.deepEqual(process.argv.slice(2), ['auth', 'token', '--hostname', 'github.com']);
+  let answer = 'fixture-token';
+  // The manager takes only this answer for signed out. If gh failed instead, as a real one does
+  // without a sign-in, the manager would send the stand-in nothing at all.
+  if (process.env.FIXTURE_NO_AUTH === '1') answer = 'fixture-signed-out';
+  console.log(answer);
 }

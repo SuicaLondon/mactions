@@ -15,6 +15,7 @@ struct Fake {
     remote: Mutex<Vec<Value>>,
     running: Mutex<bool>,
     gate: Mutex<Option<Arc<Barrier>>>,
+    privacy: Mutex<Vec<String>>,
 }
 impl Fake {
     fn event(&self, event: &str) -> Result<()> {
@@ -100,6 +101,9 @@ impl Backend for Fake {
             "stopped"
         }
         .into())
+    }
+    fn privacy_warnings(&self, _: &Runner) -> Vec<String> {
+        self.privacy.lock().unwrap().clone()
     }
 }
 fn setup() -> (TempDir, Arc<Fake>, Manager) {
@@ -271,6 +275,17 @@ fn remote_status_is_authoritative_and_network_failure_is_unknown() {
     assert_eq!(list["runners"][0]["github_status"], "unknown");
     assert_eq!(list["runners"][0]["busy"], Value::Null);
     assert_eq!(list["runners"][0]["local_status"], "running");
+}
+#[test]
+fn list_reports_what_job_logs_reveal_only_when_something_needs_fixing() {
+    let (_root, fake, manager) = setup();
+    manager.create(request()).unwrap();
+    let list = manager.list(false).unwrap();
+    assert!(list["runners"][0].get("privacy_warnings").is_none());
+    let warning = "Job logs on GitHub show this Mac's name.";
+    *fake.privacy.lock().unwrap() = vec![warning.into()];
+    let list = manager.list(false).unwrap();
+    assert_eq!(list["runners"][0]["privacy_warnings"], json!([warning]));
 }
 #[test]
 fn concurrent_managers_cannot_allocate_the_same_directory() {
