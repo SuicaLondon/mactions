@@ -14,7 +14,8 @@ interface RunnerNoticeProps {
 /**
  * Two lines under the runner controls, always reserved, for an interrupted or incomplete setup and
  * runner errors. A failed action or refresh fills them in place, so the sections below never move.
- * Long errors clamp, with a Details link to the full text.
+ * A runner with nothing to recover or report shows what its job logs reveal about this Mac. Long
+ * text clamps, with a Details link to the full text.
  */
 export function RunnerNotice({ runner, connected, locked, onAction }: RunnerNoticeProps) {
   const incomplete = !runner.github_id && !runner.deregistered;
@@ -28,6 +29,8 @@ export function RunnerNotice({ runner, connected, locked, onAction }: RunnerNoti
   );
   let errorText = '';
   if (errors.length) errorText = `${errors.join(' ')} Runner diagnostic logs have more detail.`;
+  let privacy = '';
+  if (!recovery && !errorText) privacy = (runner.privacy_warnings ?? []).join(' ');
   return (
     <ClampedMessage className="mt-3">
       {!!recovery && (
@@ -50,6 +53,7 @@ export function RunnerNotice({ runner, connected, locked, onAction }: RunnerNoti
           {errorText}
         </span>
       )}
+      {!!privacy && <span className="wrap-anywhere text-muted">{privacy}</span>}
     </ClampedMessage>
   );
 }

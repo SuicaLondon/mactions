@@ -1,7 +1,7 @@
 //! Remove only files owned by the manager installer; preserve all runner data.
 use super::service::{self, InstallSource};
+use crate::file_lock::FileLock;
 use anyhow::{ensure, Context, Result};
-use fs2::FileExt;
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
@@ -42,15 +42,14 @@ pub fn run(root: &Path) -> Result<Value> {
                 !root.canonicalize()?.starts_with(directory.canonicalize()?),
                 "Runner data is inside the manager installation. Move it before uninstalling"
             );
-            let update_lock = OpenOptions::new()
+            let file = OpenOptions::new()
                 .create(true)
                 .truncate(false)
                 .read(true)
                 .write(true)
                 .mode(0o600)
                 .open(directory.join("update.lock"))?;
-            update_lock
-                .try_lock_exclusive()
+            let _update_lock = FileLock::try_exclusive(file)
                 .context("A manager update is running; retry uninstall after it finishes")?;
             service::remove(root)?;
             remove_wrapper(

@@ -23,7 +23,7 @@ pub trait Backend: Send + Sync {
         &self,
         _repository: &str,
         _job_id: u64,
-        _step_index: Option<usize>,
+        _step_number: Option<u64>,
     ) -> Result<String> {
         bail!("GitHub job log downloads are unavailable")
     }
@@ -52,4 +52,8 @@ pub trait Backend: Send + Sync {
     fn stop(&self, runner: &Runner) -> Result<()>;
     fn remove_service(&self, runner: &Runner) -> Result<()>;
     fn local_status(&self, runner: &Runner) -> Result<String>;
+    /// What this runner's job logs on GitHub still reveal about the Mac, each with its fix.
+    fn privacy_warnings(&self, _runner: &Runner) -> Vec<String> {
+        vec![]
+    }
 }

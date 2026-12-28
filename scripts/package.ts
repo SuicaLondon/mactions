@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { bundlePath, packageVersion, repo } from './shared/paths.ts';
 
-const ghVersion = '2.96.0';
+const ghVersion = '2.108.0';
 let ghArch = 'amd64';
 if (process.arch === 'arm64') ghArch = 'arm64';
 const bundle = bundlePath();
@@ -100,14 +100,14 @@ function writeManifest() {
     const minimum = metadata.match(/\bminos\s+(\d+)\.(\d+)/);
     if (
       !minimum ||
-      Number(minimum[1]) > 12 ||
-      (Number(minimum[1]) === 12 && Number(minimum[2]) > 0)
+      Number(minimum[1]) > 13 ||
+      (Number(minimum[1]) === 13 && Number(minimum[2]) > 0)
     )
-      throw new Error(`${executable} is incompatible with macOS 12.0`);
+      throw new Error(`${executable} is incompatible with macOS 13.0`);
   }
   fs.writeFileSync(
     path.join(bundle, 'manifest.json'),
-    `${JSON.stringify({ version: packageVersion(), arch: process.arch, min_macos: 12 }, null, 2)}\n`,
+    `${JSON.stringify({ version: packageVersion(), arch: process.arch, min_macos: 13 }, null, 2)}\n`,
   );
 }
 

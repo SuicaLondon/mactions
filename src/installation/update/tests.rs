@@ -160,8 +160,7 @@ fn status_distinguishes_a_running_update_from_an_exited_helper() {
         &json!({"state": "running", "message": "Verifying"}),
     )
     .unwrap();
-    let lock = open_lock(directory.path()).unwrap();
-    lock.try_lock_exclusive().unwrap();
+    let lock = FileLock::try_exclusive(open_lock(directory.path()).unwrap()).unwrap();
     assert_eq!(status(directory.path()).unwrap()["state"], "running");
     drop(lock);
     assert_eq!(status(directory.path()).unwrap()["state"], "failed");

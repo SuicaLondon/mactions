@@ -36,6 +36,26 @@ jobs:
         run: npm ci
       - name: Lint, build, and test
         run: npm run check:all
+      - name: Run the native smoke test
+        # Loads a LaunchAgent into the login session, so only a disposable hosted Mac runs it.
+        if: runner.environment == 'github-hosted'
+        env:
+          # actions/runner v2.339.1
+          TEMPLATES_COMMIT: 2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6
+        run: |
+          set -euo pipefail
+          cargo build --release --locked
+          templates="$RUNNER_TEMP/runner-templates"
+          mkdir -p "$templates"
+          for name in darwin.svc.sh.template actions.runner.plist.template; do
+            curl --fail --silent --show-error --location --retry 3 --output "$templates/$name" \
+              "https://raw.githubusercontent.com/actions/runner/$TEMPLATES_COMMIT/src/Misc/layoutbin/$name"
+          done
+          (cd "$templates" && shasum -a 256 -c) <<'SHA256'
+          4b03b3bec00f176527e8cfdec108e860274e1e685de5349a252b55155731217f  darwin.svc.sh.template
+          95e159f76dc883bd3273a3710a352499fc40e66ae6be3672de539d715717b143  actions.runner.plist.template
+          SHA256
+          npm run smoke -- "$templates/darwin.svc.sh.template" "$templates/actions.runner.plist.template"
       - name: Validate Homebrew source installation
         run: |
           set -euo pipefail
